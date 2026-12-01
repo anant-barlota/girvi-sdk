@@ -47,10 +47,12 @@ func mode() string {
 	buf := make([]byte, inputLen())
 	inputRead(addr(buf))
 	var in struct {
-		Settings map[string]string `json:"settings"`
+		Settings struct {
+			Mode string `json:"mode"`
+		} `json:"settings"`
 	}
 	_ = json.Unmarshal(buf, &in)
-	return in.Settings["mode"]
+	return in.Settings.Mode
 }
 
 //go:wasmexport on_event
@@ -64,7 +66,11 @@ func onEvent() {
 		return
 	}
 	plugin.Run(func(h plugin.Host, in plugin.Input) plugin.Outcome {
-		switch in.Settings["mode"] {
+		var settings struct {
+			Mode string `json:"mode"`
+		}
+		_ = in.DecodeSettings(&settings)
+		switch settings.Mode {
 		case "panic":
 			panic("plugin bug")
 		case "spin":

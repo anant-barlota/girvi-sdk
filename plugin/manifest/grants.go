@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/anant-barlota/girvi-sdk/plugin/contract"
@@ -13,7 +14,8 @@ import (
 const wasiModule = "wasi_snapshot_preview1"
 
 // alwaysGranted are host functions every plugin may import. http_request is
-// not here: it needs http_hosts in the manifest.
+// not here: it needs somewhere to send requests, in http_hosts or a URL
+// setting.
 var alwaysGranted = map[string]bool{
 	"input_len": true, "input_read": true, "output": true, "result_read": true, "log": true,
 	"storage_get": true, "storage_set": true, "storage_delete": true, "wake_at": true,
@@ -28,8 +30,8 @@ func (m Manifest) CheckImports(compiled wazero.CompiledModule) error {
 		case mod == wasiModule:
 		case mod == contract.HostModule && alwaysGranted[name]:
 		case mod == contract.HostModule && name == "http_request":
-			if len(m.HTTPHosts) == 0 {
-				return errors.New("the plugin makes network calls but its plugin.json lists no http_hosts")
+			if !m.MayReachNetwork() {
+				return errors.New(`the plugin makes network calls, but plugin.json lists no http_hosts and has no URL setting ("format": "uri")`)
 			}
 		default:
 			return fmt.Errorf("the plugin asks for %s.%s, which Girvi does not provide", mod, name)
@@ -41,28 +43,39 @@ func (m Manifest) CheckImports(compiled wazero.CompiledModule) error {
 	return nil
 }
 
-// HostGranted reports whether the manifest's http_hosts covers u, and whether
-// the grant reaches this computer or network on purpose (local). An entry is:
-//   - "{setting:KEY}": the exact scheme, host and port of the URL the user
-//     typed into that setting, so an https address is never sent plain http. It may be local only if the user typed a local address
-//     (localhost, a private IP, a .local name): a public name the user typed
-//     could be pointed at this computer later, by whoever controls its DNS.
-//   - "name" or "name:port": that host, on any port or on that one. It may be
-//     local only if the entry itself names a local address.
-//   - "*.name": any subdomain. Never local.
+// MayReachNetwork reports whether the plugin may send any request: it lists
+// http_hosts, or has a URL setting the shop types an address into.
+func (m Manifest) MayReachNetwork() bool {
+	return len(m.HTTPHosts) > 0 || slices.ContainsFunc(m.Settings.Fields(), func(f Field) bool { return f.Format == "uri" })
+}
+
+// HostGranted reports whether the plugin may send a request to u, and
+// whether the grant reaches this computer or network on purpose (local). It
+// may reach:
+//   - An http_hosts entry: "name" or "name:port", that host on any port or on
+//     that one, local only if the entry itself names a local address; or
+//     "*.name", any subdomain, never local.
+//   - The address the shop typed into a URL setting ("format": "uri"): its
+//     exact scheme, host and port, so an https address is never sent plain
+//     http. It is local only if the shop typed a local address (localhost, a
+//     private IP, a .local name): a public name could be pointed at this
+//     computer later, by whoever controls its DNS.
 //
 // Girvi also checks the address a granted name resolves to, at connect time:
 // a grant that is not local never reaches this computer or network.
-func (m Manifest) HostGranted(settings map[string]string, u *url.URL) (granted, local bool) {
+func (m Manifest) HostGranted(settings map[string]any, u *url.URL) (granted, local bool) {
 	name := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	for _, entry := range m.HTTPHosts {
-		if key, ok := SettingHost(entry); ok {
-			s, err := url.Parse(strings.TrimSpace(settings[key]))
-			if err == nil && s.Hostname() != "" && strings.EqualFold(s.Scheme, u.Scheme) && hostPort(s) == hostPort(u) {
-				return true, LocalName(strings.TrimSuffix(strings.ToLower(s.Hostname()), "."))
-			}
+	for _, f := range m.Settings.Fields() {
+		typed, _ := settings[f.Key].(string)
+		if f.Format != "uri" || typed == "" {
 			continue
 		}
+		s, err := url.Parse(strings.TrimSpace(typed))
+		if err == nil && s.Hostname() != "" && strings.EqualFold(s.Scheme, u.Scheme) && hostPort(s) == hostPort(u) {
+			return true, LocalName(s.Hostname())
+		}
+	}
+	for _, entry := range m.HTTPHosts {
 		if suffix, ok := strings.CutPrefix(entry, "*"); ok {
 			if strings.HasSuffix(name, suffix) {
 				granted = true

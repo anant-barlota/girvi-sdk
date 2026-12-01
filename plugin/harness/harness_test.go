@@ -43,7 +43,7 @@ func load(t *testing.T) *harness.Plugin {
 func call(t *testing.T, mode string, deadline time.Duration) harness.Result {
 	t.Helper()
 	p := load(t)
-	in, err := p.Input(plugin.EventLoanCreated, plugin.KindEvent, map[string]string{"mode": mode})
+	in, err := p.Input(plugin.EventLoanCreated, plugin.KindEvent, map[string]any{"mode": mode})
 	if err != nil {
 		t.Fatal(err)
 	}

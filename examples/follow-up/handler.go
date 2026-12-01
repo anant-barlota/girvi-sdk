@@ -5,8 +5,11 @@
 //   - Events: all three, and Send test.
 //   - Customer details: name and phone; the phone is sent only if the shop
 //     turns it on.
-//   - Network: the host of the URL the shop enters, and ntfy.sh.
-//   - Settings: required, secret, with a default, on/off, and advanced.
+//   - Network: the address the shop enters in a URL setting, and ntfy.sh.
+//   - Settings: required, secret, a number with limits and a default, on/off,
+//     and advanced, read as the Settings struct build writes from plugin.json.
+//     Girvi checks each value against plugin.json when the shop saves it, so
+//     the handler has no checks of its own for them.
 //   - Storage: which loans are open, and how many.
 //   - Wake-ups: the reminders.
 //   - Logs, every kind of outcome, and the attempt number for backing off.
@@ -18,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/anant-barlota/girvi-sdk/plugin"
@@ -32,16 +34,13 @@ var now = time.Now
 
 // handle is called for every event, Send test and reminder.
 func handle(h plugin.Host, in plugin.Input) plugin.Outcome {
-	url := strings.TrimSpace(in.Settings["url"])
-	if url == "" {
-		return plugin.Blocked("Enter your service URL in the settings.")
+	s, err := ReadSettings(in)
+	if err != nil {
+		return plugin.Failed(err.Error())
 	}
-	days, err := strconv.Atoi(strings.TrimSpace(in.Settings["reminder_days"]))
-	if err != nil || days < 1 || days > 365 {
-		return plugin.Blocked("Remind after must be a number of days from 1 to 365.")
-	}
+	days := int(s.ReminderDays)
 	if in.Kind == plugin.KindWake {
-		return remind(h, in, url, days)
+		return remind(h, in, s)
 	}
 
 	msg := map[string]any{"event": in.EventType(), "delivery_id": in.DeliveryID, "firm": in.Firm.Name}
@@ -52,7 +51,7 @@ func handle(h plugin.Host, in plugin.Input) plugin.Outcome {
 			return plugin.Failed(err.Error())
 		}
 		msg["loan"], msg["principal"] = e.Loan.Number, e.Loan.Principal.Display
-		addCustomer(msg, e.Customer, in.Settings)
+		addCustomer(msg, e.Customer, s.SharePhone)
 		// Send test uses a made-up loan: post it, but do not remember it.
 		if in.Kind == plugin.KindEvent {
 			open(h, e.Loan, days)
@@ -64,20 +63,20 @@ func handle(h plugin.Host, in plugin.Input) plugin.Outcome {
 		}
 		msg["loan"], msg["payment"], msg["amount"] = e.Loan.Number, e.Payment.Number, e.Amount.Display
 		msg["outstanding"] = e.OutstandingPrincipal.Display
-		addCustomer(msg, e.Customer, in.Settings)
+		addCustomer(msg, e.Customer, s.SharePhone)
 	case plugin.EventLoanRedeemed:
 		e, err := in.LoanRedeemed()
 		if err != nil {
 			return plugin.Failed(err.Error())
 		}
 		msg["loan"], msg["redeemed_on"] = e.Loan.Number, e.RedeemedOn.ISO
-		addCustomer(msg, e.Customer, in.Settings)
+		addCustomer(msg, e.Customer, s.SharePhone)
 		closeLoan(h, e.Loan.ID)
 	default:
 		return plugin.Failed("Follow-up does not handle " + in.EventType())
 	}
 	msg["open_loans"] = count(h)
-	return post(h, in, url, msg)
+	return post(h, in, s, msg)
 }
 
 // open remembers a loan and schedules its reminder. A retried event finds the
@@ -115,13 +114,15 @@ func count(h plugin.Host) int {
 }
 
 // remind is a scheduled call: the payload is the loan's id.
-func remind(h plugin.Host, in plugin.Input, url string, days int) plugin.Outcome {
+func remind(h plugin.Host, in plugin.Input, s Settings) plugin.Outcome {
 	number, open := h.StorageGet(loanKey(in.Wake))
 	if !open {
 		return plugin.OK("The loan was redeemed. No reminder needed.")
 	}
+	days := s.ReminderDays
 	text := fmt.Sprintf("Loan %s is still open after %d days.", number, days)
-	if topic := strings.TrimSpace(in.Settings["ntfy_topic"]); topic != "" {
+	if s.NtfyTopic != nil && *s.NtfyTopic != "" {
+		topic := *s.NtfyTopic
 		// A notification on the shop's phone is a bonus: if it fails, the
 		// reminder to their service still counts.
 		r := h.HTTP(plugin.Request{Method: "POST", URL: "https://ntfy.sh/" + topic, Body: []byte(text)})
@@ -129,28 +130,28 @@ func remind(h plugin.Host, in plugin.Input, url string, days int) plugin.Outcome
 			h.Log(fmt.Sprintf("ntfy.sh did not take the notification: %s%d", r.Error, r.Status))
 		}
 	}
-	return post(h, in, url, map[string]any{"event": "reminder", "loan": string(number), "days": days, "text": text, "firm": in.Firm.Name, "open_loans": count(h)})
+	return post(h, in, s, map[string]any{"event": "reminder", "loan": string(number), "days": days, "text": text, "firm": in.Firm.Name, "open_loans": count(h)})
 }
 
-func addCustomer(msg map[string]any, c plugin.Customer, settings map[string]string) {
+func addCustomer(msg map[string]any, c plugin.Customer, sharePhone bool) {
 	msg["customer"] = c.Name
-	if settings["share_phone"] == "true" {
+	if sharePhone {
 		msg["phone"] = c.PhoneE164
 	}
 }
 
 // post sends msg and decides what the answer means.
-func post(h plugin.Host, in plugin.Input, url string, msg map[string]any) plugin.Outcome {
+func post(h plugin.Host, in plugin.Input, s Settings, msg map[string]any) plugin.Outcome {
 	body, _ := json.Marshal(msg)
 	headers := map[string]string{
 		"Content-Type": "application/json",
 		// The same on every retry, so the service can drop a duplicate.
 		"Idempotency-Key": in.DeliveryID,
 	}
-	if token := in.Settings["token"]; token != "" {
-		headers["Authorization"] = "Bearer " + token
+	if s.Token != nil && *s.Token != "" {
+		headers["Authorization"] = "Bearer " + *s.Token
 	}
-	r := h.HTTP(plugin.Request{Method: "POST", URL: url, Headers: headers, Body: body})
+	r := h.HTTP(plugin.Request{Method: "POST", URL: s.URL, Headers: headers, Body: body})
 	switch {
 	case r.Error != "":
 		return plugin.Retry(backoff(in.Attempt), "Your service did not answer: "+r.Error)

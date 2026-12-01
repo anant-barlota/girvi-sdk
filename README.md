@@ -24,7 +24,7 @@ may do, approve it, and turn it on per firm.
 | [`plugin/sandbox`](plugin/sandbox) | Girvi's plugin runtime: host functions, limits, deadline, what counts as an answer. Girvi runs plugins with it. |
 | [`plugin/harness`](plugin/harness) | The same runtime with storage in memory and scripted HTTP, so a test sends nothing. Used by `girvi plugin test`. |
 | [`plugin/registry`](plugin/registry) | The plugin catalog Girvi reads under Plugins, Browse (`index.json`), and its rules. [girvi-registry](https://github.com/anant-barlota/girvi-registry) is the official catalog. |
-| [`examples/follow-up`](examples/follow-up) | An example that uses every capability: all events, scheduled calls, storage, customer details, two kinds of network grant, every kind of setting and outcome. |
+| [`examples/follow-up`](examples/follow-up) | An example that uses every capability: all events, scheduled calls, storage, customer details, a fixed host and a URL setting, every kind of setting and outcome. |
 | [`cmd/girvi`](cmd/girvi) | The `girvi` command: `girvi plugin new`, `validate`, `build`, `test`; `girvi registry check`; `girvi contract`; `girvi version`; and `girvi mcp`, the same as MCP tools for an AI assistant. |
 | [`plugins/webhook`](plugins/webhook) | The official webhook plugin, `girvi/webhook`: posts loan events as signed JSON to a URL each firm chooses. A complete example. |
 
@@ -44,17 +44,23 @@ girvi plugin test                # run it in the sandbox against a sample event
 
 `new` makes a plugin that builds and passes its tests as it is. Then:
 
-1. **Edit `plugin.json`**: the events it hears, the customer details it needs, the hosts it may reach, its settings
-   form. Unknown fields are refused, so a typo is caught at once.
+1. **Edit `plugin.json`**: the events it hears, the customer details it needs, the hosts it may reach, and its
+   settings form, a JSON Schema. Unknown fields are refused, so a typo is caught at once, and editors check the file
+   as you type through its `$schema`. `girvi plugin build` writes `settings_gen.go`, a Go `Settings` struct, from the
+   settings, so the code always matches them.
 2. **Edit `handler.go`**:
 
    ```go
    func handle(h plugin.Host, in plugin.Input) plugin.Outcome {
+       s, err := ReadSettings(in) // the Settings struct generated from plugin.json
+       if err != nil {
+           return plugin.Failed(err.Error())
+       }
        e, err := in.LoanCreated()
        if err != nil {
            return plugin.Failed(err.Error())
        }
-       resp := h.HTTP(plugin.Request{Method: "POST", URL: in.Settings["url"], Body: body(e)})
+       resp := h.HTTP(plugin.Request{Method: "POST", URL: s.URL, Body: body(e)})
        switch {
        case resp.Error != "" || resp.Status >= 500:
            return plugin.Retry(300, "the receiver is unavailable")
@@ -70,7 +76,7 @@ girvi plugin test                # run it in the sandbox against a sample event
    The plugin decides every outcome: `ok`, `failed` (never works), `blocked` (a setting needs fixing) or `retry`.
    Girvi records it and does what it says.
 3. **Test the logic** with `go test`, using `plugintest.New()` as the host and `plugintest.Event(t, plugin.EventLoanCreated,
-   settings)` as the input.
+   Settings{URL: "https://example.com/hook"})` as the input.
 4. **Test the build** with `girvi plugin test`. It runs the real `.wasm` in Girvi's own runtime (package `sandbox`),
    so imports, limits and answers are handled exactly as Girvi does. Storage is in memory, and network requests are
    not made: they are answered from `--respond` and listed, so nothing is sent. The first line names the runtime

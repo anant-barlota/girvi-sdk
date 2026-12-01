@@ -88,8 +88,9 @@ func (h *Host) Keys() []string {
 }
 
 // Event is an input carrying the contract's sample event of a type, with all
-// customer fields present, for the firm "bk-moolchand".
-func Event(t testing.TB, eventType string, settings map[string]string) plugin.Input {
+// customer fields present, for the firm "bk-moolchand". settings are the
+// firm's values: the plugin's generated Settings struct, a map, or nil.
+func Event(t testing.TB, eventType string, settings any) plugin.Input {
 	t.Helper()
 	raw, err := contract.Fixture(eventType)
 	if err != nil {
@@ -98,30 +99,39 @@ func Event(t testing.TB, eventType string, settings map[string]string) plugin.In
 	return Input(t, plugin.KindEvent, raw, settings)
 }
 
-// WakeInput is the input of a scheduled call: on_wake with the payload the plugin
-// passed to WakeAt, for the firm "bk-moolchand".
-func WakeInput(payload string, settings map[string]string) plugin.Input {
-	if settings == nil {
-		settings = map[string]string{}
-	}
+// WakeInput is the input of a scheduled call: on_wake with the payload the
+// plugin passed to WakeAt, for the firm "bk-moolchand".
+func WakeInput(t testing.TB, payload string, settings any) plugin.Input {
+	t.Helper()
 	return plugin.Input{
 		Kind: plugin.KindWake, DeliveryID: "01a1f3c0-0000-7000-8000-000000000001", Attempt: 1, Wake: payload,
-		Firm: plugin.Firm{ID: "bk-moolchand", Name: "BK Moolchand & Co."}, Settings: settings,
+		Firm: plugin.Firm{ID: "bk-moolchand", Name: "BK Moolchand & Co."}, Settings: Settings(t, settings),
 	}
 }
 
 // Input builds an input around any event JSON.
-func Input(t testing.TB, kind string, event json.RawMessage, settings map[string]string) plugin.Input {
+func Input(t testing.TB, kind string, event json.RawMessage, settings any) plugin.Input {
 	t.Helper()
 	var e plugin.Envelope
 	if err := json.Unmarshal(event, &e); err != nil {
 		t.Fatal(fmt.Errorf("the event is not valid JSON: %w", err))
 	}
-	if settings == nil {
-		settings = map[string]string{}
-	}
 	return plugin.Input{
 		Kind: kind, DeliveryID: e.ID, Attempt: 1, Event: event,
-		Firm: plugin.Firm{ID: "bk-moolchand", Name: "BK Moolchand & Co."}, Settings: settings,
+		Firm: plugin.Firm{ID: "bk-moolchand", Name: "BK Moolchand & Co."}, Settings: Settings(t, settings),
 	}
+}
+
+// Settings encodes a firm's settings as Girvi passes them: a JSON object.
+// settings is a struct, a map, or nil for none.
+func Settings(t testing.TB, settings any) json.RawMessage {
+	t.Helper()
+	if settings == nil {
+		return json.RawMessage("{}")
+	}
+	raw, err := json.Marshal(settings)
+	if err != nil || len(raw) == 0 || raw[0] != '{' {
+		t.Fatalf("settings must encode to a JSON object, got %s (%v)", raw, err)
+	}
+	return raw
 }

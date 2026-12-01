@@ -27,6 +27,7 @@ code's secrets.
 
 ```json
 {
+  "$schema": "https://raw.githubusercontent.com/anant-barlota/girvi-sdk/main/plugin/contract/plugin.schema.json",
   "id": "your-name/webhook",
   "name": "Webhook",
   "version": "1.0.0",
@@ -35,12 +36,15 @@ code's secrets.
   "author": "Your Name",
   "events": ["loan.created", "payment.received", "loan.redeemed"],
   "fields": ["customer.name", "customer.phone"],
-  "http_hosts": ["{setting:url}"],
-  "settings": [
-    {"key": "url", "title": "Webhook URL", "required": true},
-    {"key": "token", "title": "Token", "secret": true},
-    {"key": "verbose", "title": "Verbose", "type": "boolean", "default": "false", "advanced": true}
-  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "url": {"type": "string", "format": "uri", "pattern": "^https?://", "title": "Webhook URL"},
+      "token": {"type": "string", "writeOnly": true, "title": "Token"},
+      "retries": {"type": "integer", "minimum": 0, "maximum": 10, "default": 3, "title": "Retries", "x-advanced": true}
+    },
+    "required": ["url"]
+  },
   "delivery": "at_least_once"
 }
 ```
@@ -49,16 +53,23 @@ code's secrets.
 |---|---|---|
 | `id` | yes | `publisher/name`, lower case letters, digits and `-`. `girvi/` is reserved for official plugins. |
 | `name`, `version` | yes | Shown to the user. |
+| `$schema` | no | This file's schema, [`plugin.schema.json`](plugin.schema.json), so editors check `plugin.json` as you type. Girvi ignores it. |
 | `api` | yes | Must be `"girvi/v1"`. |
 | `description`, `author` | no | Shown to the user. |
 | `events` | no | Events the plugin is told about: `loan.created`, `payment.received`, `loan.redeemed`. |
 | `fields` | no | Personal details the plugin is given: `customer.name`, `customer.phone`. Without them those fields are absent from every event. |
-| `http_hosts` | no | Where the plugin may send requests. See below. Without it, the plugin has no network at all. |
-| `settings` | no | The settings form Girvi shows, per firm. See below. |
+| `http_hosts` | no | Fixed hosts the plugin may send requests to. See below. |
+| `settings` | no | The settings form Girvi shows, per firm: a JSON Schema. See below. |
 | `delivery` | no | `at_least_once` (default) or `at_most_once`. See Deliveries. |
 
 Unknown fields are refused: Girvi will not silently ignore a grant it does not
-understand. The file may be at most 64 KB.
+understand. The file may be at most 64 KB. [`plugin.schema.json`](plugin.schema.json)
+is the JSON Schema of this file; `girvi plugin validate`, `build` and Girvi
+check it, plus the few rules a schema cannot say.
+
+A plugin may send requests to its `http_hosts`, and to the address the shop
+types into any URL setting (`"format": "uri"`). With neither, it has no
+network at all.
 
 ### http_hosts
 
@@ -70,31 +81,57 @@ Each entry is one of:
 | `"api.example.com:8443"` | That host, on that port only. |
 | `"*.example.com"` | Any subdomain of `example.com`, not `example.com` itself. At least two labels after `*.` (`*.com` is refused). |
 | `"localhost:9000"`, `"192.168.1.20:8080"` | A host on this computer or the shop's network. Must name a port. |
-| `"{setting:KEY}"` | The exact scheme, host and port of the URL the user typed into setting `KEY`. That setting cannot have a default. |
+
+A URL setting (`"format": "uri"`) allows the exact scheme, host and port of
+the address the shop typed into it: an `https` address is never sent plain
+`http`. It cannot have a default, so the address is always the shop's, never
+the author's. A setting that holds a URL only to show it should be a plain
+string, without `format`.
 
 Girvi checks the address a request actually connects to. A name that resolves
 to this computer or a private network is refused, so a plugin cannot reach
 Girvi itself or other machines in the shop, whoever controls the name's DNS.
-The exceptions are a local address named in the manifest (with its port), and
-a setting whose URL the user typed as a local address: `localhost`, a private
-IP such as `192.168.1.20`, or a name under `.local`, `.internal` or `.home.arpa`
+The exceptions are a local address named in `http_hosts` (with its port), and
+a URL setting the shop typed as a local address: `localhost`, a private IP
+such as `192.168.1.20`, or a name under `.local`, `.internal` or `.home.arpa`
 (names nobody can register publicly). A machine on the shop's network is
 reached by its IP or one of those names, not by another name. Redirects are not
 followed.
 
 ### settings
 
-| Field | Meaning |
-|---|---|
-| `key` | `a-z`, digits and `_`, starting with a letter. Unique. |
-| `title`, `description` | Shown in the form. |
-| `type` | `string` (default) or `boolean` (the value is `"true"` or `"false"`). |
-| `secret` | Never shown again after it is saved, only "saved". |
-| `required` | Marked as required in the form. Girvi does not stop a call when it is empty: the plugin should return `blocked` with a note. |
-| `default` | Given to the plugin when the user has not set a value. |
-| `advanced` | Hidden behind "Advanced". |
+A [JSON Schema](https://json-schema.org) (draft 2020-12) for one object: the
+firm's values. Girvi draws the settings form from it, and checks each value
+against it when the shop saves, so a plugin is only ever given values that
+pass. A plugin cannot be turned on while a `required` field is empty.
 
-Settings are per firm. A plugin is given only the keys its manifest declares.
+A form shows flat fields, so only what a field can show is allowed:
+
+| Keyword | Meaning |
+|---|---|
+| `type` | Of the whole schema: `object`. Of a field: `string`, `integer`, `number` or `boolean`. |
+| `properties` | The fields, in the order the form shows them. Names are `a-z`, digits and `_`, starting with a letter. |
+| `required` | Fields the shop must fill in. |
+| `title`, `description` | The field's label, and help under it. |
+| `default` | Used until the shop sets a value. It must pass the field's own rules. |
+| `enum` | The allowed values, shown as a list. |
+| `oneOf` | The allowed values with labels: `[{"const": "daily", "title": "Every day"}, ...]`. |
+| `minLength`, `maxLength`, `pattern` | Limits on text. `pattern` is a regular expression in Go's syntax (RE2). |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | Limits on numbers. |
+| `format` | `uri`: a full address, which the plugin may send requests to (see http_hosts). `email`: an email address. |
+| `writeOnly` | `true`: a secret. Stored encrypted, never shown again after it is saved, and hidden from the plugin's notes and logs. A text field without a default or options. |
+| `x-advanced` | `true`: shown under Advanced. The one keyword that is Girvi's own. |
+| `$schema`, `$comment`, `examples` | Allowed, and not shown. |
+
+Anything else (nested objects, lists, `$ref`, `if`/`then`, `additionalProperties`
+other than `false`) is refused, rather than silently ignored.
+
+Settings are per firm. A plugin is given only the fields its schema declares,
+with defaults applied, as typed JSON values: text, numbers, `true`/`false`.
+`girvi plugin build` writes `settings_gen.go`, a Go `Settings` struct with
+`ReadSettings(in)`, from this schema, so the plugin's code always matches it.
+A field that is neither required nor has a default is a pointer, `nil` when
+the shop left it empty.
 
 ## The code
 
@@ -121,7 +158,7 @@ The plugin reads its input with `input_len` and `input_read`. It is JSON:
   "event": { "id": "...", "type": "loan.created", "version": 1, "occurred_at": "...", "data": { } },
   "wake": "",
   "firm": { "id": "bk-moolchand", "name": "BK Moolchand & Co." },
-  "settings": { "url": "https://example.com/hook" }
+  "settings": { "url": "https://example.com/hook", "retries": 3 }
 }
 ```
 
@@ -133,7 +170,7 @@ The plugin reads its input with `input_len` and `input_read`. It is JSON:
 | `event` | For `event` and `test`. See Events. |
 | `wake` | For `wake`: the payload passed to `wake_at`. |
 | `firm` | The shop. Settings, storage and wake-ups are all per firm. |
-| `settings` | This firm's values, with defaults applied. |
+| `settings` | This firm's values, an object as described by plugin.json's `settings`, with defaults applied. |
 
 ### Outcome
 

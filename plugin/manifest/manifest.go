@@ -45,29 +45,20 @@ const (
 
 // Manifest is plugin.json: everything Girvi knows about a plugin before running it.
 type Manifest struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Version     string    `json:"version"`
-	API         string    `json:"api"`
-	Description string    `json:"description,omitempty"`
-	Author      string    `json:"author,omitempty"`
-	Events      []string  `json:"events,omitempty"`
-	Fields      []string  `json:"fields,omitempty"`
-	HTTPHosts   []string  `json:"http_hosts,omitempty"`
-	Settings    []Setting `json:"settings,omitempty"`
-	Delivery    string    `json:"delivery,omitempty"`
-}
-
-// Setting is one field of a plugin's settings form. Settings are per firm.
-type Setting struct {
-	Key         string `json:"key"`
-	Title       string `json:"title,omitempty"`
-	Description string `json:"description,omitempty"`
-	Type        string `json:"type,omitempty"` // string (default) | boolean
-	Secret      bool   `json:"secret,omitempty"`
-	Required    bool   `json:"required,omitempty"`
-	Default     string `json:"default,omitempty"`
-	Advanced    bool   `json:"advanced,omitempty"`
+	// Schema is the optional "$schema" key, so editors check plugin.json as
+	// it is typed. Girvi ignores it.
+	Schema      string   `json:"$schema,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Version     string   `json:"version"`
+	API         string   `json:"api"`
+	Description string   `json:"description,omitempty"`
+	Author      string   `json:"author,omitempty"`
+	Events      []string `json:"events,omitempty"`
+	Fields      []string `json:"fields,omitempty"`
+	HTTPHosts   []string `json:"http_hosts,omitempty"`
+	Settings    Settings `json:"settings,omitzero"`
+	Delivery    string   `json:"delivery,omitempty"`
 }
 
 var (
@@ -79,17 +70,6 @@ var (
 	hostPattern     = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$`)
 	wildcardPattern = regexp.MustCompile(`^\*(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?){2,}$`)
 )
-
-const settingHostPrefix = "{setting:"
-
-// SettingHost returns the key in a "{setting:KEY}" host entry: the host of the
-// URL the user entered in that setting.
-func SettingHost(entry string) (key string, ok bool) {
-	if !strings.HasPrefix(entry, settingHostPrefix) || !strings.HasSuffix(entry, "}") {
-		return "", false
-	}
-	return entry[len(settingHostPrefix) : len(entry)-1], true
-}
 
 // Parse reads and checks plugin.json. Unknown fields are refused: a
 // grant this host does not understand must not be silently dropped.
@@ -119,28 +99,7 @@ func Parse(raw []byte) (Manifest, error) {
 			return m, fmt.Errorf("plugin.json: unknown field %q", f)
 		}
 	}
-	keys := map[string]bool{}
-	for _, s := range m.Settings {
-		if !keyPattern.MatchString(s.Key) || keys[s.Key] {
-			return m, fmt.Errorf("plugin.json: setting key %q is invalid or repeated", s.Key)
-		}
-		if s.Type != "" && s.Type != "string" && s.Type != "boolean" {
-			return m, fmt.Errorf("plugin.json: setting %q has unknown type %q", s.Key, s.Type)
-		}
-		keys[s.Key] = true
-	}
 	for _, h := range m.HTTPHosts {
-		if key, ok := SettingHost(h); ok {
-			i := slices.IndexFunc(m.Settings, func(s Setting) bool { return s.Key == key })
-			if i < 0 {
-				return m, fmt.Errorf("plugin.json: http_hosts names setting %q, which is not declared", key)
-			}
-			// The grant is for a host the user typed, never one the author chose.
-			if m.Settings[i].Default != "" {
-				return m, fmt.Errorf("plugin.json: setting %q is used in http_hosts, so it cannot have a default", key)
-			}
-			continue
-		}
 		if wildcardPattern.MatchString(h) {
 			continue
 		}
@@ -153,6 +112,11 @@ func Parse(raw []byte) (Manifest, error) {
 			return m, fmt.Errorf("plugin.json: http_hosts entry %q is on this computer or network, so it must name a port, like %s:9000", h, name)
 		}
 	}
+	// The checks above say what is wrong in plain words; the schema, the same
+	// file editors use, catches anything they do not cover.
+	if err := checkSchema(manifestRules, raw); err != nil {
+		return m, fmt.Errorf("plugin.json: %w", err)
+	}
 	switch m.Delivery {
 	case "":
 		m.Delivery = AtLeastOnce
@@ -163,19 +127,11 @@ func Parse(raw []byte) (Manifest, error) {
 	return m, nil
 }
 
-// SettingsFor is what a plugin is given for a firm: declared keys only, with
-// defaults filled in. A value left by an older version is not this code's to
-// read.
-func (m Manifest) SettingsFor(saved map[string]string) map[string]string {
-	out := map[string]string{}
-	for _, s := range m.Settings {
-		if v, ok := saved[s.Key]; ok {
-			out[s.Key] = v
-		} else if s.Default != "" {
-			out[s.Key] = s.Default
-		}
-	}
-	return out
+// SettingsFor is what a plugin is given for a firm: declared fields only,
+// with defaults filled in. A value left by an older version is not this
+// code's to read.
+func (m Manifest) SettingsFor(saved map[string]any) map[string]any {
+	return m.Settings.Defaults(saved)
 }
 
 // Wants reports whether the plugin subscribes to an event.
