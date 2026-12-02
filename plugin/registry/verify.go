@@ -21,12 +21,13 @@ func FromBundle(url string, zip []byte) (id string, v Version, err error) {
 	}
 	m := b.Manifest
 	return m.ID, Version{
-		Version:   m.Version,
-		API:       m.API,
-		Events:    m.Events,
-		Fields:    m.Fields,
-		HTTPHosts: m.HTTPHosts,
-		Bundle:    Bundle{URL: url, SHA256: b.Hash, Size: int64(len(zip))},
+		Version:     m.Version,
+		API:         m.API,
+		Events:      m.Events,
+		Fields:      m.Fields,
+		HTTPHosts:   m.HTTPHosts,
+		URLSettings: m.URLSettings(),
+		Bundle:      Bundle{URL: url, SHA256: b.Hash, Size: int64(len(zip))},
 	}, nil
 }
 
@@ -95,7 +96,7 @@ func VerifyBundles(ctx context.Context, c *http.Client, idx *Index) []string {
 			for _, f := range []struct {
 				name      string
 				want, has []string
-			}{{"events", got.Events, v.Events}, {"fields", got.Fields, v.Fields}, {"http_hosts", got.HTTPHosts, v.HTTPHosts}} {
+			}{{"events", got.Events, v.Events}, {"fields", got.Fields, v.Fields}, {"http_hosts", got.HTTPHosts, v.HTTPHosts}, {"url_settings", got.URLSettings, v.URLSettings}} {
 				if !slices.Equal(f.want, f.has) {
 					bad("%s are %v in the bundle's plugin.json but %v here", f.name, f.want, f.has)
 				}

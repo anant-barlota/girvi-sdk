@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/anant-barlota/girvi-sdk/plugin/contract"
@@ -46,7 +45,19 @@ func (m Manifest) CheckImports(compiled wazero.CompiledModule) error {
 // MayReachNetwork reports whether the plugin may send any request: it lists
 // http_hosts, or has a URL setting the shop types an address into.
 func (m Manifest) MayReachNetwork() bool {
-	return len(m.HTTPHosts) > 0 || slices.ContainsFunc(m.Settings.Fields(), func(f Field) bool { return f.Format == "uri" })
+	return len(m.HTTPHosts) > 0 || len(m.URLSettings()) > 0
+}
+
+// URLSettings are the keys of the URL settings ("format": "uri"), in order:
+// each an address the shop types that the plugin may send requests to.
+func (m Manifest) URLSettings() []string {
+	var keys []string
+	for _, f := range m.Settings.Fields() {
+		if f.Format == "uri" {
+			keys = append(keys, f.Key)
+		}
+	}
+	return keys
 }
 
 // HostGranted reports whether the plugin may send a request to u, and

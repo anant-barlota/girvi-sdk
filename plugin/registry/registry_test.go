@@ -205,6 +205,11 @@ func TestBundlesAreCheckedAgainstTheCatalog(t *testing.T) {
 	if p := verify(idx); !has(p, "events are [loan.created]") || !has(p, "http_hosts are [] in the bundle") {
 		t.Errorf("grants that differ from the bundle's: %v", p)
 	}
+	idx = listed("/ok")
+	idx.Plugins[0].Versions[0].URLSettings = []string{"url"}
+	if p := verify(idx); !has(p, "url_settings are [] in the bundle") {
+		t.Errorf("URL settings the bundle does not have: %v", p)
+	}
 	if p := verify(listed("/missing")); !has(p, "HTTP 404") {
 		t.Errorf("missing bundle: %v", p)
 	}
