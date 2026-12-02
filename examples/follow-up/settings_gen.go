@@ -25,6 +25,15 @@ type Settings struct {
 	NtfyTopic *string `json:"ntfy_topic,omitempty"`
 }
 
+// DefaultSettings are the settings before the shop fills anything in: each
+// field's default and nothing else, as Girvi would give them. Tests start here.
+func DefaultSettings() Settings {
+	return Settings{
+		ReminderDays: 30,
+		SharePhone:   false,
+	}
+}
+
 // ReadSettings reads this firm's settings from the input.
 func ReadSettings(in plugin.Input) (Settings, error) {
 	var s Settings

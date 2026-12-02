@@ -64,6 +64,13 @@ func checkSchema(r rules, raw []byte) error {
 	return nil
 }
 
+// schemaTree is plugin.schema.json as plain JSON values, read once.
+var schemaTree = sync.OnceValue(func() any {
+	var tree any
+	_ = json.Unmarshal(contract.Schema(), &tree)
+	return tree
+})
+
 var schemaPointer = regexp.MustCompile(`validating (/[^:]*):`)
 
 // explain turns a validation error into words. The validator says where in
@@ -71,7 +78,10 @@ var schemaPointer = regexp.MustCompile(`validating (/[^:]*):`)
 // plugin.schema.json is explained by it instead.
 func explain(err error, at string) error {
 	msg := err.Error()
-	what := msg[strings.LastIndex(msg, ": ")+2:]
+	what := msg
+	if i := strings.LastIndex(msg, ": "); i >= 0 {
+		what = msg[i+2:]
+	}
 	if ptrs := schemaPointer.FindAllStringSubmatch(msg, -1); len(ptrs) > 0 {
 		if comment := commentAt(at + ptrs[len(ptrs)-1][1]); comment != "" {
 			return errors.New(comment)
@@ -86,8 +96,7 @@ func explain(err error, at string) error {
 // commentAt returns the "$comment" of the schema at a JSON pointer in
 // plugin.schema.json, or of the "if"/"then" rule it is part of.
 func commentAt(pointer string) string {
-	var node any
-	_ = json.Unmarshal(contract.Schema(), &node)
+	node := schemaTree()
 	comment := ""
 	for _, part := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
 		switch n := node.(type) {

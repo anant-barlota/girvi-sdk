@@ -12,7 +12,11 @@ import (
 	"github.com/anant-barlota/girvi-sdk/plugin/plugintest"
 )
 
-var settings = Settings{URL: "https://hooks.example.com/in", Token: ptr("t0ken"), ReminderDays: 30}
+var settings = func() Settings {
+	s := DefaultSettings()
+	s.URL, s.Token = "https://hooks.example.com/in", ptr("t0ken")
+	return s
+}()
 
 func ptr(s string) *string { return &s }
 

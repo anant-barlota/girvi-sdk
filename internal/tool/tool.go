@@ -400,8 +400,8 @@ func Test(ctx context.Context, req TestRequest) (*harness.Result, error) {
 		kind = plugin.KindEvent
 	}
 	if kind == plugin.KindWake {
-		if problems := p.Manifest.Settings.Check(req.Settings); problems != nil {
-			return nil, settingsProblems(problems)
+		if err := checkSettings(p.Manifest, req.Settings); err != nil {
+			return nil, err
 		}
 		in := plugin.Input{Kind: plugin.KindWake, DeliveryID: "wake-1", Attempt: 1, Wake: req.Wake,
 			Firm: plugin.Firm{ID: "bk-moolchand", Name: "BK Moolchand & Co."}, Settings: harness.Settings(p.Manifest, req.Settings)}
@@ -418,8 +418,8 @@ func Test(ctx context.Context, req TestRequest) (*harness.Result, error) {
 		}
 		event = p.Manifest.Events[0]
 	}
-	if problems := p.Manifest.Settings.Check(req.Settings); problems != nil {
-		return nil, settingsProblems(problems)
+	if err := checkSettings(p.Manifest, req.Settings); err != nil {
+		return nil, err
 	}
 	in, err := p.Input(event, kind, req.Settings)
 	if err != nil {
@@ -429,8 +429,28 @@ func Test(ctx context.Context, req TestRequest) (*harness.Result, error) {
 	return &res, nil
 }
 
+// checkSettings refuses settings no shop could have, so the call is not made
+// with them: values Girvi would not save, and keys plugin.json does not have
+// (Check ignores those, as values an older version left, but here one is a
+// typo).
+func checkSettings(m manifest.Manifest, values map[string]any) error {
+	problems := m.Settings.Check(values)
+	for k := range values {
+		if _, ok := m.Settings.Field(k); !ok {
+			if problems == nil {
+				problems = map[string]string{}
+			}
+			problems[k] = "plugin.json has no such setting"
+		}
+	}
+	if problems == nil {
+		return nil
+	}
+	return settingsProblems(problems)
+}
+
 // settingsProblems is a firm's settings Girvi would refuse to save, as one
-// error: the call is not made with settings no shop could have.
+// error.
 func settingsProblems(problems map[string]string) error {
 	keys := make([]string, 0, len(problems))
 	for k := range problems {

@@ -13,10 +13,12 @@ const form = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
-    "url":     {"type": "string", "format": "uri", "pattern": "^https?://", "title": "Webhook URL"},
+    "url":     {"type": "string", "format": "uri", "title": "Webhook URL"},
     "token":   {"type": "string", "writeOnly": true, "title": "API token", "minLength": 8},
     "days":    {"type": "integer", "minimum": 1, "maximum": 30, "default": 3},
     "rate":    {"type": "number", "exclusiveMinimum": 0},
+    "big":     {"type": "integer"},
+    "note":    {"type": "string", "minLength": 1},
     "often":   {"type": "string", "oneOf": [{"const": "daily", "title": "Every day"}, {"const": "weekly", "title": "Every week"}], "default": "daily"},
     "size":    {"type": "string", "enum": ["s", "m", "l"]},
     "email":   {"type": "string", "format": "email"},
@@ -35,7 +37,7 @@ func TestSettingsSchema(t *testing.T) {
 	for _, f := range s.Fields() {
 		keys = append(keys, f.Key)
 	}
-	if got := strings.Join(keys, ","); got != "url,token,days,rate,often,size,email,on" {
+	if got := strings.Join(keys, ","); got != "url,token,days,rate,big,note,often,size,email,on" {
 		t.Errorf("fields are not in the order written: %s", got)
 	}
 	url, _ := s.Field("url")
@@ -80,25 +82,48 @@ func TestSettingsCheck(t *testing.T) {
 		key    string
 		want   string
 	}{
-		"missing":      {map[string]any{"token": "s3cret-value"}, "url", "Required"},
-		"not a url":    {map[string]any{"url": "hooks.example.com", "token": "s3cret-value"}, "url", "Must be a full address"},
-		"not http":     {map[string]any{"url": "ftp://x.example", "token": "s3cret-value"}, "url", "Not in the expected form"},
-		"too short":    {map[string]any{"url": "https://x.example", "token": "abc"}, "token", "Must be at least 8 characters"},
-		"under min":    {map[string]any{"url": "https://x.example", "token": "s3cret-value", "days": float64(0)}, "days", "Must be at least 1"},
-		"over max":     {map[string]any{"url": "https://x.example", "token": "s3cret-value", "days": float64(31)}, "days", "Must be at most 30"},
-		"not whole":    {map[string]any{"url": "https://x.example", "token": "s3cret-value", "days": 1.5}, "days", "Must be a whole number"},
-		"not a number": {map[string]any{"url": "https://x.example", "token": "s3cret-value", "days": "7"}, "days", "Must be a number"},
-		"exclusive":    {map[string]any{"url": "https://x.example", "token": "s3cret-value", "rate": float64(0)}, "rate", "Must be more than 0"},
-		"no option":    {map[string]any{"url": "https://x.example", "token": "s3cret-value", "often": "hourly"}, "often", "Pick one of the options"},
-		"not in enum":  {map[string]any{"url": "https://x.example", "token": "s3cret-value", "size": "xl"}, "size", "Pick one of the options"},
-		"bad email":    {map[string]any{"url": "https://x.example", "token": "s3cret-value", "email": "owner at shop"}, "email", "Must be an email address"},
-		"not on/off":   {map[string]any{"url": "https://x.example", "token": "s3cret-value", "on": "yes"}, "on", "Must be on or off"},
-		"undeclared":   {map[string]any{"url": "https://x.example", "token": "s3cret-value", "colour": "red"}, "colour", "Not a setting of this plugin"},
+		"missing":        {map[string]any{"token": "s3cret-value"}, "url", "Required"},
+		"not a url":      {map[string]any{"url": "hooks.example.com", "token": "s3cret-value"}, "url", "Must be a full address"},
+		"not http":       {map[string]any{"url": "gopher://x.example", "token": "s3cret-value"}, "url", "Must start with https:// or http://"},
+		"empty secret":   {map[string]any{"url": "https://x.example", "token": ""}, "token", "Required"},
+		"huge integer":   {map[string]any{"url": "https://x.example", "token": "s3cret-value", "big": 1e22}, "big", "Must be between"},
+		"just over":      {map[string]any{"url": "https://x.example", "token": "s3cret-value", "big": float64(1 << 53)}, "big", "Must be between"},
+		"optional empty": {map[string]any{"url": "https://x.example", "token": "s3cret-value", "note": ""}, "note", "Must not be empty"},
+		"too short":      {map[string]any{"url": "https://x.example", "token": "abc"}, "token", "Must be at least 8 characters"},
+		"under min":      {map[string]any{"url": "https://x.example", "token": "s3cret-value", "days": float64(0)}, "days", "Must be at least 1"},
+		"over max":       {map[string]any{"url": "https://x.example", "token": "s3cret-value", "days": float64(31)}, "days", "Must be at most 30"},
+		"not whole":      {map[string]any{"url": "https://x.example", "token": "s3cret-value", "days": 1.5}, "days", "Must be a whole number"},
+		"not a number":   {map[string]any{"url": "https://x.example", "token": "s3cret-value", "days": "7"}, "days", "Must be a number"},
+		"exclusive":      {map[string]any{"url": "https://x.example", "token": "s3cret-value", "rate": float64(0)}, "rate", "Must be more than 0"},
+		"no option":      {map[string]any{"url": "https://x.example", "token": "s3cret-value", "often": "hourly"}, "often", "Pick one of the options"},
+		"not in enum":    {map[string]any{"url": "https://x.example", "token": "s3cret-value", "size": "xl"}, "size", "Pick one of the options"},
+		"bad email":      {map[string]any{"url": "https://x.example", "token": "s3cret-value", "email": "owner at shop"}, "email", "Must be an email address"},
+		"not on/off":     {map[string]any{"url": "https://x.example", "token": "s3cret-value", "on": "yes"}, "on", "Must be on or off"},
 	} {
 		got := s.Check(c.values)[c.key]
 		if !strings.HasPrefix(got, c.want) {
 			t.Errorf("%s: %s is %q, want %q", name, c.key, got, c.want)
 		}
+	}
+	// A value an older version left is not this version's to judge: Defaults
+	// drops it before the plugin sees it.
+	if p := s.Check(map[string]any{"url": "https://x.example", "token": "s3cret-value", "colour": "red"}); p != nil {
+		t.Errorf("a key the schema no longer has: %v", p)
+	}
+}
+
+// Check judges what the plugin would be given, so a required field with a
+// default is never missing.
+func TestRequiredWithDefault(t *testing.T) {
+	s, err := manifest.ParseSettings([]byte(`{"type": "object", "properties": {"days": {"type": "integer", "minimum": 1, "default": 30}}, "required": ["days"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := s.Check(map[string]any{}); p != nil {
+		t.Errorf("the default fills it: %v", p)
+	}
+	if p := s.Check(map[string]any{"days": float64(0)}); p["days"] != "Must be at least 1" {
+		t.Errorf("a saved value is still checked: %v", p)
 	}
 }
 
@@ -133,6 +158,12 @@ func TestSettingsSchemaLimits(t *testing.T) {
 		"other draft":          `{"$schema": "http://json-schema.org/draft-07/schema#", "type": "object"}`,
 		"x-advanced not bool":  prop(`{"type": "string", "x-advanced": "yes"}`),
 		"url with a default":   prop(`{"type": "string", "format": "uri", "default": "https://author.example"}`),
+		"url from a list":      prop(`{"type": "string", "format": "uri", "oneOf": [{"const": "http://10.0.0.1:8080", "title": "Standard"}]}`),
+		"url enum":             prop(`{"type": "string", "format": "uri", "enum": ["https://author.example"]}`),
+		"url pattern":          prop(`{"type": "string", "format": "uri", "pattern": "^http://10\\.0\\.0\\.1:8080$"}`),
+		"option of other type": prop(`{"type": "integer", "enum": ["a", "b"]}`),
+		"oneOf of other type":  prop(`{"type": "boolean", "oneOf": [{"const": "yes", "title": "Yes"}]}`),
+		"default too big":      prop(`{"type": "integer", "default": 1e22}`),
 		"no properties":        `{"type": "object"}`,
 		"repeated name":        `{"type": "object", "properties": {"a": {"type": "string"}, "a": {"type": "integer"}}}`,
 	} {

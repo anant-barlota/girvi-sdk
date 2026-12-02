@@ -15,9 +15,19 @@ import (
 
 func ptr(s string) *string { return &s }
 
+// to is the settings with only the URL filled in, as Girvi would give them.
+func to(url string, edit ...func(*Settings)) Settings {
+	s := DefaultSettings()
+	s.URL = url
+	for _, e := range edit {
+		e(&s)
+	}
+	return s
+}
+
 func TestPostsSignedEvents(t *testing.T) {
 	h := plugintest.New()
-	out := handle(h, plugintest.Event(t, plugin.EventLoanCreated, Settings{URL: "https://hooks.example.com/in", SigningSecret: ptr("s3cret")}))
+	out := handle(h, plugintest.Event(t, plugin.EventLoanCreated, to("https://hooks.example.com/in", func(s *Settings) { s.SigningSecret = ptr("s3cret") })))
 	if out.Kind != "ok" {
 		t.Fatalf("outcome %+v", out)
 	}
@@ -38,7 +48,7 @@ func TestOutcomes(t *testing.T) {
 	for status, want := range map[int]string{204: "ok", 302: "blocked", 401: "blocked", 404: "blocked", 422: "failed", 429: "retry", 503: "retry"} {
 		h := plugintest.New()
 		h.Respond(plugin.Response{Status: status, Body: []byte("token Bearer abc12345")})
-		out := handle(h, plugintest.Event(t, plugin.EventPaymentReceived, Settings{URL: "https://hooks.example.com", AuthHeader: ptr("Bearer abc12345")}))
+		out := handle(h, plugintest.Event(t, plugin.EventPaymentReceived, to("https://hooks.example.com", func(s *Settings) { s.AuthHeader = ptr("Bearer abc12345") })))
 		if out.Kind != want {
 			t.Errorf("HTTP %d: %+v, want %s", status, out, want)
 		}
@@ -48,15 +58,15 @@ func TestOutcomes(t *testing.T) {
 	}
 	h := plugintest.New()
 	h.Respond(plugin.Response{Error: "connection refused"})
-	if out := handle(h, plugintest.Event(t, plugin.EventLoanRedeemed, Settings{URL: "https://hooks.example.com"})); out.Kind != "retry" {
+	if out := handle(h, plugintest.Event(t, plugin.EventLoanRedeemed, to("https://hooks.example.com"))); out.Kind != "retry" {
 		t.Errorf("no answer from the receiver: %+v", out)
 	}
 }
 
 func TestSettingsProblemsBlock(t *testing.T) {
 	for name, settings := range map[string]Settings{
-		"no URL":       {},
-		"plain public": {URL: "http://example.com"},
+		"no URL":       to(""),
+		"plain public": to("http://example.com"),
 	} {
 		if out := handle(plugintest.New(), plugintest.Event(t, plugin.EventLoanCreated, settings)); out.Kind != "blocked" {
 			t.Errorf("%s: %+v", name, out)
@@ -64,8 +74,8 @@ func TestSettingsProblemsBlock(t *testing.T) {
 	}
 	// Plain http is fine on the shop's own network, or when the shop allows it.
 	for name, settings := range map[string]Settings{
-		"own network": {URL: "http://192.168.1.20:8080/in"},
-		"allowed":     {URL: "http://example.com", AllowPlainHTTP: true},
+		"own network": to("http://192.168.1.20:8080/in"),
+		"allowed":     to("http://example.com", func(s *Settings) { s.AllowPlainHTTP = true }),
 	} {
 		if out := handle(plugintest.New(), plugintest.Event(t, plugin.EventLoanCreated, settings)); out.Kind != "ok" {
 			t.Errorf("%s: %+v", name, out)
@@ -85,7 +95,7 @@ func TestURLIsCheckedWhenSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	for url, want := range map[string]string{
-		"ftp://example.com/in":      "Not in the expected form",
+		"ftp://example.com/in":      "Must start with https:// or http://",
 		"hooks.example.com/in":      "Must be a full address",
 		"https://hooks.example.com": "",
 	} {
@@ -100,7 +110,7 @@ func TestURLIsCheckedWhenSaved(t *testing.T) {
 
 func TestCustomerDetailsCanBeLeftOut(t *testing.T) {
 	h := plugintest.New()
-	handle(h, plugintest.Event(t, plugin.EventLoanCreated, Settings{URL: "https://hooks.example.com", IncludeCustomerDetails: false}))
+	handle(h, plugintest.Event(t, plugin.EventLoanCreated, to("https://hooks.example.com", func(s *Settings) { s.IncludeCustomerDetails = false })))
 	body := string(h.Requests[0].Body)
 	if strings.Contains(body, "Asha") || strings.Contains(body, "43210") {
 		t.Errorf("customer details were sent: %s", body)
