@@ -172,3 +172,15 @@ func TestSettingsSchemaLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsNotAnObject(t *testing.T) {
+	for raw, want := range map[string]string{
+		`[{"key": "url", "label": "URL"}]`: "girvi-sdk v0.0.6 and earlier",
+		`"url"`:                            "must be an object",
+	} {
+		_, err := manifest.Parse([]byte(`{"api": "girvi/v1", "id": "bk-moolchand/x", "name": "X", "version": "1.0.0", "settings": ` + raw + `}`))
+		if err == nil || !strings.Contains(err.Error(), "plugin.json: settings: ") || !strings.Contains(err.Error(), want) {
+			t.Errorf("settings %s: %v", raw, err)
+		}
+	}
+}

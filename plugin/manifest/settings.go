@@ -90,6 +90,14 @@ func ParseSettings(raw []byte) (Settings, error) {
 		return Settings{}, nil
 	}
 	bad := func(err error) (Settings, error) { return Settings{}, fmt.Errorf("settings: %w", err) }
+	switch raw[0] {
+	case '{':
+	case '[':
+		// Plugins built with girvi-sdk v0.0.6 or earlier list their settings.
+		return bad(errors.New("a list is the format of girvi-sdk v0.0.6 and earlier; this plugin needs rebuilding with a newer girvi-sdk"))
+	default:
+		return bad(errors.New("must be an object: a JSON Schema with properties"))
+	}
 	var shape struct {
 		Properties json.RawMessage `json:"properties"`
 	}
