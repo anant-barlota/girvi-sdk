@@ -2,26 +2,19 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/anant-barlota/girvi-sdk/plugin"
+	"github.com/anant-barlota/girvi-sdk/plugin/manifest"
 	"github.com/anant-barlota/girvi-sdk/plugin/plugintest"
 )
 
-var settings = map[string]string{"url": "https://hooks.example.com/in", "token": "t0ken", "reminder_days": "30", "share_phone": "false"}
+var settings = Settings{URL: "https://hooks.example.com/in", Token: ptr("t0ken"), ReminderDays: 30}
 
-func with(extra map[string]string) map[string]string {
-	s := map[string]string{}
-	for k, v := range settings {
-		s[k] = v
-	}
-	for k, v := range extra {
-		s[k] = v
-	}
-	return s
-}
+func ptr(s string) *string { return &s }
 
 func sent(t *testing.T, r plugin.Request) map[string]any {
 	t.Helper()
@@ -63,7 +56,7 @@ func TestLoanCreated(t *testing.T) {
 
 func TestPhoneOnlyWhenShared(t *testing.T) {
 	h := plugintest.New()
-	handle(h, plugintest.Event(t, plugin.EventPaymentReceived, with(map[string]string{"share_phone": "true"})))
+	handle(h, plugintest.Event(t, plugin.EventPaymentReceived, func() Settings { s := settings; s.SharePhone = true; return s }()))
 	if m := sent(t, h.Requests[0]); m["phone"] != "+919876543210" || m["amount"] != "₹10,350.00" {
 		t.Errorf("sent %v", m)
 	}
@@ -86,7 +79,7 @@ func TestReminders(t *testing.T) {
 	handle(h, plugintest.Event(t, plugin.EventLoanCreated, settings))
 	loanID := h.Wakes[0].Payload
 
-	wake := plugintest.WakeInput(loanID, with(map[string]string{"ntfy_topic": "bk-moolchand"}))
+	wake := plugintest.WakeInput(t, loanID, func() Settings { s := settings; s.NtfyTopic = ptr("bk-moolchand"); return s }())
 	if out := handle(h, wake); out.Kind != "ok" {
 		t.Fatalf("reminder %+v", out)
 	}
@@ -133,15 +126,32 @@ func TestOutcomes(t *testing.T) {
 	}
 }
 
-func TestSettingsProblemsBlock(t *testing.T) {
-	for name, s := range map[string]map[string]string{
-		"no URL":   with(map[string]string{"url": ""}),
-		"bad days": with(map[string]string{"reminder_days": "soon"}),
-		"too many": with(map[string]string{"reminder_days": "400"}),
+// Girvi checks each value against plugin.json when the shop saves it, so a
+// value the plugin cannot use never reaches it.
+func TestSettingsAreCheckedWhenSaved(t *testing.T) {
+	raw, err := os.ReadFile("plugin.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := manifest.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		values   map[string]any
+		key, msg string
+	}{
+		"no URL":    {map[string]any{}, "url", "Required"},
+		"not a URL": {map[string]any{"url": "hooks.example.com"}, "url", "Must be a full address"},
+		"no days":   {map[string]any{"url": "https://x.example", "reminder_days": float64(0)}, "reminder_days", "Must be at least 1"},
+		"too many":  {map[string]any{"url": "https://x.example", "reminder_days": float64(400)}, "reminder_days", "Must be at most 365"},
+		"bad topic": {map[string]any{"url": "https://x.example", "ntfy_topic": "my topic!"}, "ntfy_topic", "Not in the expected form"},
 	} {
-		out := handle(plugintest.New(), plugintest.Event(t, plugin.EventLoanCreated, s))
-		if out.Kind != "blocked" || strings.Contains(out.Note, "t0ken") {
-			t.Errorf("%s: %+v", name, out)
+		if got := m.Settings.Check(c.values)[c.key]; !strings.HasPrefix(got, c.msg) {
+			t.Errorf("%s: %q, want %q", name, got, c.msg)
 		}
+	}
+	if p := m.Settings.Check(map[string]any{"url": "https://x.example", "reminder_days": float64(7), "ntfy_topic": "bk-moolchand"}); p != nil {
+		t.Errorf("good settings refused: %v", p)
 	}
 }

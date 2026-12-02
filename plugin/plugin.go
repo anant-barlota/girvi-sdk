@@ -46,9 +46,24 @@ type Input struct {
 	// methods (LoanCreated, PaymentReceived, LoanRedeemed) to read it.
 	Event json.RawMessage `json:"event,omitempty"`
 	// Wake is what the plugin passed to Host.WakeAt, for kind wake.
-	Wake     string            `json:"wake,omitempty"`
-	Firm     Firm              `json:"firm"`
-	Settings map[string]string `json:"settings"` // this firm's settings, with plugin.json defaults applied
+	Wake string `json:"wake,omitempty"`
+	Firm Firm   `json:"firm"`
+	// Settings are this firm's values of the settings in plugin.json, a JSON
+	// object, with defaults applied. Read them with ReadSettings, generated
+	// from plugin.json by girvi plugin build, or with DecodeSettings.
+	Settings json.RawMessage `json:"settings"`
+}
+
+// DecodeSettings reads this firm's settings into v, a struct with a json tag
+// for each field of plugin.json's settings.
+func (in Input) DecodeSettings(v any) error {
+	if len(in.Settings) == 0 {
+		return json.Unmarshal([]byte("{}"), v)
+	}
+	if err := json.Unmarshal(in.Settings, v); err != nil {
+		return fmt.Errorf("the settings could not be read: %w", err)
+	}
+	return nil
 }
 
 // Firm is the shop the call is for. A plugin is turned on per firm, and its

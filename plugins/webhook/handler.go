@@ -22,20 +22,16 @@ import (
 
 var now = time.Now
 
-func isTrue(v string) bool { return strings.EqualFold(strings.TrimSpace(v), "true") }
-
-// target checks the URL a firm configured. A problem the shop can fix is
-// reported as blocked, so the event waits and is sent once the URL is right.
-func target(values map[string]string) (*url.URL, string) {
-	raw := strings.TrimSpace(values["url"])
-	if raw == "" {
+// target checks the URL a firm configured. Girvi has already checked it is a
+// full http or https address (plugin.json); what is left depends on two
+// settings together. A problem the shop can fix is reported as blocked, so the
+// event waits and is sent once the setting is right.
+func target(s Settings) (*url.URL, string) {
+	u, err := url.Parse(strings.TrimSpace(s.URL))
+	if err != nil || u.Host == "" {
 		return nil, "enter the webhook URL in the settings"
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, "the webhook URL must start with https:// or http://"
-	}
-	if u.Scheme == "http" && !onOwnNetwork(u.Hostname()) && !isTrue(values["allow_plain_http"]) {
+	if u.Scheme == "http" && !onOwnNetwork(u.Hostname()) && !s.AllowPlainHTTP {
 		return nil, "the webhook URL uses plain http, so customer details would travel unencrypted. Use https, or turn on \"Allow plain http\" under Advanced"
 	}
 	return u, ""
@@ -52,12 +48,17 @@ func onOwnNetwork(host string) bool {
 // handle is called for each event listed in plugin.json "events", and for
 // Send test.
 func handle(h plugin.Host, in plugin.Input) plugin.Outcome {
-	u, problem := target(in.Settings)
+	s, err := ReadSettings(in)
+	if err != nil {
+		return plugin.Failed(err.Error())
+	}
+	u, problem := target(s)
 	if problem != "" {
 		return plugin.Blocked(problem)
 	}
+	secret, auth := text(s.SigningSecret), strings.TrimSpace(text(s.AuthHeader))
 
-	body, id, typ, err := build(in, !strings.EqualFold(strings.TrimSpace(in.Settings["include_customer_details"]), "false"))
+	body, id, typ, err := build(in, s.IncludeCustomerDetails)
 	if err != nil {
 		return plugin.Failed(err.Error())
 	}
@@ -70,10 +71,10 @@ func handle(h plugin.Host, in plugin.Input) plugin.Outcome {
 		"X-Girvi-Event":     typ,
 		"X-Girvi-Timestamp": timestamp,
 	}
-	if secret := in.Settings["signing_secret"]; secret != "" {
+	if secret != "" {
 		headers["X-Girvi-Signature"] = sign(secret, timestamp, body)
 	}
-	if auth := strings.TrimSpace(in.Settings["auth_header"]); auth != "" {
+	if auth != "" {
 		headers["Authorization"] = auth
 	}
 
@@ -85,7 +86,15 @@ func handle(h plugin.Host, in plugin.Input) plugin.Outcome {
 	if len(snippet) > 512 {
 		snippet = snippet[:512]
 	}
-	return classify(resp.Status, u, scrub(snippet, in.Settings["signing_secret"], in.Settings["auth_header"]))
+	return classify(resp.Status, u, scrub(snippet, secret, auth))
+}
+
+// text is an optional setting's value, or "" when the shop left it empty.
+func text(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 // build adds the firm to the event and leaves out the customer's details unless

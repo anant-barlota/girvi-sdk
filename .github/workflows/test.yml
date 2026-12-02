@@ -33,3 +33,8 @@ jobs:
             (cd "$d" && go vet ./... && go test ./...)
             go run ./cmd/girvi plugin build "$d"
           done
+      - name: settings_gen.go matches plugin.json
+        run: |
+          # build rewrote every settings_gen.go above; a difference means one
+          # was committed without building after plugin.json changed.
+          git diff --exit-code -- '*settings_gen.go' || { echo "::error::Run girvi plugin build and commit settings_gen.go"; exit 1; }

@@ -45,7 +45,9 @@ func New() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "validate_plugin",
 		Description: "Check a plugin folder's plugin.json, and dist/plugin.wasm if it is built, with the rules Girvi applies at install.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in dirInput) (*mcp.CallToolResult, tool.Report, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in dirInput) (*mcp.CallToolResult, any, error) {
+		// The report carries plugin.json's settings, a JSON Schema, which a
+		// generated output schema could not describe; it is returned without one.
 		return nil, tool.Validate(ctx, in.Dir), nil
 	})
 

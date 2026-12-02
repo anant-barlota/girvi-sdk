@@ -10,9 +10,9 @@ it is tested with every change to the SDK, but not released or listed in the cat
 | Scheduled calls (`on_wake`) | `open` schedules a reminder with `WakeAt`; `remind` handles it ([`main.go`](main.go) exports both functions) |
 | Storage | `loan:<id>` for each open loan and `open` for the count; a retried event is not counted twice |
 | Customer details | `customer.name` always; `customer.phone` only when the shop turns on "Include customer phone numbers" |
-| Network | The host of the URL the shop enters (`{setting:url}`), and `ntfy.sh` for phone notifications |
-| Settings | Required (`url`), secret (`token`), with a default (`reminder_days`), on/off (`share_phone`), advanced (`ntfy_topic`) |
-| Outcomes | `ok`; `blocked` for a missing URL, bad days or a refused token; `retry` with a backoff from the attempt number; `failed` for other refusals |
+| Network | The address the shop enters in the URL setting (`"format": "uri"`), and `ntfy.sh` (`http_hosts`) for phone notifications |
+| Settings | A JSON Schema in [`plugin.json`](plugin.json): required (`url`), secret (`token`, `writeOnly`), a number with limits and a default (`reminder_days`), on/off (`share_phone`), a pattern under Advanced (`ntfy_topic`, `x-advanced`). Girvi checks values when the shop saves them; the handler reads the generated [`settings_gen.go`](settings_gen.go) |
+| Outcomes | `ok`; `blocked` for a refused token; `retry` with a backoff from the attempt number; `failed` for other refusals |
 | Logs | When a reminder is scheduled, or could not be |
 | Delivery | `at_least_once`, with the delivery id sent as `Idempotency-Key` so the service can drop a duplicate |
 

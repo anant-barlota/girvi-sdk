@@ -177,7 +177,7 @@ type Result struct {
 // call is the state of one call, reached from the host functions.
 type call struct {
 	Call
-	settings map[string]string
+	settings map[string]any // the URL settings are addresses the plugin may reach
 	manifest manifest.Manifest
 	requests int // http_request calls so far
 	input    []byte
@@ -198,7 +198,13 @@ func (e *Engine) Run(ctx context.Context, m *Module, c Call) Result {
 		res.NoAnswer = &NoAnswer{Reason: "crash", Detail: err.Error()}
 		return res
 	}
-	st := &call{Call: c, settings: c.Input.Settings, manifest: m.Manifest, input: raw, res: &res}
+	st := &call{Call: c, manifest: m.Manifest, input: raw, res: &res}
+	if len(c.Input.Settings) > 0 {
+		if err := json.Unmarshal(c.Input.Settings, &st.settings); err != nil {
+			res.NoAnswer = &NoAnswer{Reason: "crash", Detail: "the settings are not a JSON object: " + err.Error()}
+			return res
+		}
+	}
 	if err := e.run(ctx, m, st); err != nil {
 		res.NoAnswer = err
 		return res

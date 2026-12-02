@@ -69,7 +69,7 @@ func (p *Plugin) Close(ctx context.Context) { p.engine.Close(ctx) }
 type Options struct {
 	// Settings are this firm's values. Defaults from plugin.json are applied,
 	// and keys it does not declare are dropped, as Girvi does.
-	Settings map[string]string
+	Settings map[string]any
 	// Responses answer the plugin's allowed HTTP requests, in order. When
 	// none are left, a request gets status 200 with an empty body.
 	Responses []plugin.Response
@@ -104,16 +104,17 @@ type Result struct {
 	Runtime string `json:"runtime"`
 }
 
-// Settings is what a plugin is given for a firm: declared keys only, with
-// defaults filled in.
-func Settings(m manifest.Manifest, saved map[string]string) map[string]string {
-	return m.SettingsFor(saved)
+// Settings is what a plugin is given for a firm: declared fields only, with
+// defaults filled in, as a JSON object.
+func Settings(m manifest.Manifest, saved map[string]any) json.RawMessage {
+	raw, _ := json.Marshal(m.SettingsFor(saved))
+	return raw
 }
 
 // Input builds the input Girvi would give the plugin for an event: the
 // contract's sample of that type, with the customer details the manifest does
 // not ask for removed. kind is plugin.KindEvent or plugin.KindTest.
-func (p *Plugin) Input(eventType, kind string, saved map[string]string) (plugin.Input, error) {
+func (p *Plugin) Input(eventType, kind string, saved map[string]any) (plugin.Input, error) {
 	if !p.Manifest.Wants(eventType) && kind == plugin.KindEvent {
 		return plugin.Input{}, fmt.Errorf("plugin.json does not subscribe to %q, so Girvi would never send it", eventType)
 	}
@@ -129,7 +130,7 @@ func (p *Plugin) Input(eventType, kind string, saved map[string]string) (plugin.
 	_ = json.Unmarshal(event, &env)
 	return plugin.Input{
 		Kind: kind, DeliveryID: env.ID, Attempt: 1, Event: event,
-		Firm: plugin.Firm{ID: "bk-moolchand", Name: "BK Moolchand & Co."}, Settings: p.Manifest.SettingsFor(saved),
+		Firm: plugin.Firm{ID: "bk-moolchand", Name: "BK Moolchand & Co."}, Settings: Settings(p.Manifest, saved),
 	}, nil
 }
 

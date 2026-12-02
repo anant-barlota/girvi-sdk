@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -207,7 +209,7 @@ func New(ctx context.Context, req NewRequest) (*NewResult, error) {
 		res.Tidy = strings.TrimSpace(string(out))
 	}
 	res.Next = []string{
-		"Edit plugin.json: the events it hears, the customer fields it needs, the hosts it may reach, its settings.",
+		"Edit plugin.json: the events it hears, the customer fields it needs, the hosts it may reach, its settings (a JSON Schema; build writes settings_gen.go from it).",
 		"Edit handler.go, and test it with: go test ./...",
 		"Build the bundle with: girvi plugin build",
 		"Run it against a sample event with: girvi plugin test",
@@ -260,6 +262,9 @@ func Validate(ctx context.Context, dir string) Report {
 	} else {
 		r.Notes = append(r.Notes, "dist/plugin.wasm is not built yet, so only plugin.json was checked. Run build.")
 	}
+	if !settingsCurrent(dir, m) {
+		r.Notes = append(r.Notes, SettingsFile+" does not match the settings in plugin.json. Run build, which writes it.")
+	}
 	if strings.HasPrefix(m.ID, "girvi/") {
 		r.Notes = append(r.Notes, "girvi/ ids are reserved for official plugins; a catalog will refuse this one from anyone else.")
 	}
@@ -289,6 +294,9 @@ func Build(ctx context.Context, dir string) (*Built, error) {
 	}
 	m, raw, err := readManifest(dir)
 	if err != nil {
+		return nil, err
+	}
+	if err := writeSettings(dir, m); err != nil {
 		return nil, err
 	}
 	dist := filepath.Join(dir, "dist")
@@ -347,9 +355,9 @@ type TestRequest struct {
 	Event string `json:"event,omitempty" jsonschema:"loan.created, payment.received or loan.redeemed; defaults to the first in plugin.json"`
 	// Kind is event (default), test (as Send test sends it) or wake (calls
 	// on_wake with Wake as its payload).
-	Kind     string            `json:"kind,omitempty" jsonschema:"event (default), test, or wake"`
-	Wake     string            `json:"wake,omitempty" jsonschema:"payload for a wake call"`
-	Settings map[string]string `json:"settings,omitempty" jsonschema:"this firm's settings, by key"`
+	Kind     string         `json:"kind,omitempty" jsonschema:"event (default), test, or wake"`
+	Wake     string         `json:"wake,omitempty" jsonschema:"payload for a wake call"`
+	Settings map[string]any `json:"settings,omitempty" jsonschema:"this firm's settings, by key, as JSON values (text, numbers, true or false)"`
 	// Responses answer the plugin's allowed HTTP requests in order; after
 	// them, requests get 200. Nothing is sent over the network.
 	Responses []TestResponse    `json:"responses,omitempty" jsonschema:"answers to the plugin's HTTP requests, in order; after them requests get status 200"`
@@ -392,6 +400,9 @@ func Test(ctx context.Context, req TestRequest) (*harness.Result, error) {
 		kind = plugin.KindEvent
 	}
 	if kind == plugin.KindWake {
+		if problems := p.Manifest.Settings.Check(req.Settings); problems != nil {
+			return nil, settingsProblems(problems)
+		}
 		in := plugin.Input{Kind: plugin.KindWake, DeliveryID: "wake-1", Attempt: 1, Wake: req.Wake,
 			Firm: plugin.Firm{ID: "bk-moolchand", Name: "BK Moolchand & Co."}, Settings: harness.Settings(p.Manifest, req.Settings)}
 		res := p.Call(ctx, "on_wake", in, opts)
@@ -407,10 +418,66 @@ func Test(ctx context.Context, req TestRequest) (*harness.Result, error) {
 		}
 		event = p.Manifest.Events[0]
 	}
+	if problems := p.Manifest.Settings.Check(req.Settings); problems != nil {
+		return nil, settingsProblems(problems)
+	}
 	in, err := p.Input(event, kind, req.Settings)
 	if err != nil {
 		return nil, err
 	}
 	res := p.Call(ctx, "on_event", in, opts)
 	return &res, nil
+}
+
+// settingsProblems is a firm's settings Girvi would refuse to save, as one
+// error: the call is not made with settings no shop could have.
+func settingsProblems(problems map[string]string) error {
+	keys := make([]string, 0, len(problems))
+	for k := range problems {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString("Girvi would not save these settings:")
+	for _, k := range keys {
+		fmt.Fprintf(&b, "\n  %s: %s", k, problems[k])
+	}
+	return errors.New(b.String())
+}
+
+// SettingValues reads key=value pairs typed on a command line as the
+// plugin's settings, each as its field's type: text, a number, or true/false.
+func SettingValues(dir string, pairs []string) (map[string]any, error) {
+	m, _, err := readManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for _, pair := range pairs {
+		k, v, ok := strings.Cut(pair, "=")
+		if !ok {
+			return nil, fmt.Errorf("--set %q: use key=value", pair)
+		}
+		f, ok := m.Settings.Field(k)
+		if !ok {
+			return nil, fmt.Errorf("--set %s: plugin.json has no setting %q", k, k)
+		}
+		switch f.Type {
+		case "integer", "number":
+			n, err := strconv.ParseFloat(v, 64)
+			if err != nil {
+				return nil, fmt.Errorf("--set %s: %q is not a number", k, v)
+			}
+			out[k] = n
+		case "boolean":
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return nil, fmt.Errorf("--set %s: %q is not true or false", k, v)
+			}
+			out[k] = b
+		default:
+			out[k] = v
+		}
+	}
+	return out, nil
 }

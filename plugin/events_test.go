@@ -58,11 +58,17 @@ func TestTypedReads(t *testing.T) {
 
 // A scheduled call carries the payload and the firm's settings, and no event.
 func TestWakeInput(t *testing.T) {
-	in := plugintest.WakeInput("loan-1", map[string]string{"url": "https://example.com"})
-	if in.Kind != plugin.KindWake || in.Wake != "loan-1" || in.EventType() != "" || in.Settings["url"] == "" || in.Firm.ID != "bk-moolchand" {
+	in := plugintest.WakeInput(t, "loan-1", map[string]any{"url": "https://example.com"})
+	var s struct {
+		URL string `json:"url"`
+	}
+	if err := in.DecodeSettings(&s); err != nil || s.URL != "https://example.com" {
+		t.Fatalf("settings %s: %v", in.Settings, err)
+	}
+	if in.Kind != plugin.KindWake || in.Wake != "loan-1" || in.EventType() != "" || in.Firm.ID != "bk-moolchand" {
 		t.Fatalf("%+v", in)
 	}
-	if plugintest.WakeInput("x", nil).Settings == nil {
-		t.Error("nil settings must become an empty map, as Girvi gives")
+	if got := string(plugintest.WakeInput(t, "x", nil).Settings); got != "{}" {
+		t.Errorf("nil settings are %s, want {} as Girvi gives", got)
 	}
 }

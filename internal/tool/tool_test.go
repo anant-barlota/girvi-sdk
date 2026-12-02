@@ -110,7 +110,13 @@ func TestWebhookPlugin(t *testing.T) {
 	if _, err := tool.Build(ctx, dir); err != nil {
 		t.Fatal(err)
 	}
-	hook := map[string]string{"url": "https://hooks.example.com/in", "signing_secret": "s3cret"}
+	hook := map[string]any{"url": "https://hooks.example.com/in", "signing_secret": "s3cret", "include_customer_details": true}
+
+	// build wrote the Settings struct from plugin.json.
+	if gen := string(mustRead(t, filepath.Join(dir, tool.SettingsFile))); !strings.Contains(gen, "URL string `json:\"url\"`") ||
+		!strings.Contains(gen, "SigningSecret *string") || !strings.Contains(gen, "DO NOT EDIT") {
+		t.Fatalf("%s:\n%s", tool.SettingsFile, gen)
+	}
 
 	r, err := tool.Test(ctx, tool.TestRequest{Dir: dir, Settings: hook})
 	if err != nil {
@@ -126,19 +132,40 @@ func TestWebhookPlugin(t *testing.T) {
 		t.Fatalf("503: %+v", r)
 	}
 
-	// A plugin reaches only the host the user typed.
-	gone := strings.Replace(string(mustRead(t, filepath.Join(dir, "plugin.json"))), `"{setting:url}"`, `"hooks.example.com"`, 1)
-	os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(gone), 0o644)
-	r, _ = tool.Test(ctx, tool.TestRequest{Dir: dir, Settings: map[string]string{"url": "https://elsewhere.example.org/in"}})
+	// Settings Girvi would refuse to save are refused here too.
+	if _, err := tool.Test(ctx, tool.TestRequest{Dir: dir, Settings: map[string]any{"url": "ftp://hooks.example.com"}}); err == nil ||
+		!strings.Contains(err.Error(), "would not save") {
+		t.Fatalf("a URL the settings refuse: %v", err)
+	}
+
+	// Editing plugin.json's settings leaves settings_gen.go behind until the
+	// next build, and validate says so.
+	manifestPath := filepath.Join(dir, "plugin.json")
+	edited := strings.Replace(string(mustRead(t, manifestPath)), `"Webhook URL"`, `"Receiver URL"`, 1)
+	os.WriteFile(manifestPath, []byte(edited), 0o644)
+	if rep := tool.Validate(ctx, dir); !strings.Contains(strings.Join(rep.Notes, " "), tool.SettingsFile) {
+		t.Fatalf("validate with a stale %s: %+v", tool.SettingsFile, rep)
+	}
+
+	// Without "format": "uri", the URL setting is plain text, not an address
+	// the plugin may reach: only http_hosts are.
+	fixed := strings.Replace(edited, `"format": "uri",`, ``, 1)
+	fixed = strings.Replace(fixed, `"settings":`, `"http_hosts": ["hooks.example.com"],
+  "settings":`, 1)
+	os.WriteFile(manifestPath, []byte(fixed), 0o644)
+	if _, err := tool.Build(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = tool.Test(ctx, tool.TestRequest{Dir: dir, Settings: map[string]any{"url": "https://elsewhere.example.org/in"}})
 	if len(r.Requests) != 1 || !strings.Contains(r.Requests[0].Refused, "not allowed to reach elsewhere.example.org") || r.Outcome == nil || r.Outcome.Kind != "retry" {
 		t.Fatalf("an ungranted host: %+v", r)
 	}
 
-	// A plugin whose code makes network calls needs http_hosts.
-	none := strings.Replace(gone, `"http_hosts": ["hooks.example.com"],`, ``, 1)
-	os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(none), 0o644)
+	// Code that makes network calls needs somewhere it may send them.
+	none := strings.Replace(fixed, `"http_hosts": ["hooks.example.com"],`, ``, 1)
+	os.WriteFile(manifestPath, []byte(none), 0o644)
 	if rep := tool.Validate(ctx, dir); rep.OK || !strings.Contains(strings.Join(rep.Problems, " "), "http_hosts") {
-		t.Fatalf("validate without http_hosts: %+v", rep)
+		t.Fatalf("validate without http_hosts or a URL setting: %+v", rep)
 	}
 }
 

@@ -21,7 +21,7 @@ and install it from Girvi's **Plugins** screen. Approve it, enter the settings, 
 
 | Setting | What it does |
 |---|---|
-| Webhook URL | Where to post. Use `https` unless it is on your own network. Plain `http` to the internet is refused unless allowed under Advanced. |
+| Webhook URL | Where to post, starting with `https://` or `http://` (checked when you save). Use `https` unless it is on your own network. Plain `http` to the internet is refused unless allowed under Advanced. |
 | Signing secret | Optional. If set, every post is signed (see below). |
 | Include customer names and phone numbers | Turn off to send only customer ids. |
 | Authorization header | Advanced. Sent as it is, for example `Bearer abc123`. |

@@ -234,13 +234,8 @@ func cmdTest(ctx context.Context, args []string) error {
 		return err
 	}
 	req.Dir = dir
-	req.Settings = map[string]string{}
-	for _, s := range sets {
-		k, v, ok := strings.Cut(s, "=")
-		if !ok {
-			return fmt.Errorf("--set %q: use key=value", s)
-		}
-		req.Settings[k] = v
+	if req.Settings, err = tool.SettingValues(dir, sets); err != nil {
+		return err
 	}
 	for _, r := range responds {
 		if text, ok := strings.CutPrefix(r, "error:"); ok {

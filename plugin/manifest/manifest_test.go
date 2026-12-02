@@ -15,27 +15,27 @@ func TestParse(t *testing.T) {
 	for _, valid := range []string{
 		`{"id":"a/b","name":"B","version":"1","api":"girvi/v1"}`,
 		`{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["api.example.com","*.example.com","localhost:9000","192.168.1.10:8080"]}`,
-		`{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["{setting:url}"],"settings":[{"key":"url"}]}`,
+		`{"$schema":"https://example.com/plugin.schema.json","id":"a/b","name":"B","version":"1","api":"girvi/v1","settings":{"type":"object","properties":{"url":{"type":"string","format":"uri"}},"required":["url"]}}`,
 	} {
 		if _, err := manifest.Parse([]byte(valid)); err != nil {
 			t.Errorf("%s: %v", valid, err)
 		}
 	}
 	for name, bad := range map[string]string{
-		"another api version":     `{"id":"a/b","name":"B","version":"1","api":"girvi/2"}`,
-		"id without publisher":    `{"id":"b","name":"B","version":"1","api":"girvi/v1"}`,
-		"id with a path":          `{"id":"a/../b","name":"B","version":"1","api":"girvi/v1"}`,
-		"unknown event":           `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","events":["loan.deleted"]}`,
-		"unknown field":           `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","fields":["customer.documents"]}`,
-		"unknown grant":           `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","filesystem":true}`,
-		"host with a path":        `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["example.com/x"]}`,
-		"wildcard over a TLD":     `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["*.com"]}`,
-		"local with no port":      `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["localhost"]}`,
-		"private with no port":    `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["192.168.1.10"]}`,
-		"undeclared setting host": `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["{setting:url}"]}`,
-		"setting host default":    `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["{setting:url}"],"settings":[{"key":"url","default":"https://x.example"}]}`,
-		"repeated setting":        `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","settings":[{"key":"a"},{"key":"a"}]}`,
-		"unknown delivery":        `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","delivery":"exactly_once"}`,
+		"another api version":  `{"id":"a/b","name":"B","version":"1","api":"girvi/2"}`,
+		"id without publisher": `{"id":"b","name":"B","version":"1","api":"girvi/v1"}`,
+		"id with a path":       `{"id":"a/../b","name":"B","version":"1","api":"girvi/v1"}`,
+		"unknown event":        `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","events":["loan.deleted"]}`,
+		"unknown field":        `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","fields":["customer.documents"]}`,
+		"unknown grant":        `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","filesystem":true}`,
+		"host with a path":     `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["example.com/x"]}`,
+		"wildcard over a TLD":  `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["*.com"]}`,
+		"local with no port":   `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["localhost"]}`,
+		"private with no port": `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["192.168.1.10"]}`,
+		"setting host entry":   `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","http_hosts":["{setting:url}"]}`,
+		"url with a default":   `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","settings":{"type":"object","properties":{"url":{"type":"string","format":"uri","default":"https://x.example"}}}}`,
+		"settings as a list":   `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","settings":[{"key":"a"}]}`,
+		"unknown delivery":     `{"id":"a/b","name":"B","version":"1","api":"girvi/v1","delivery":"exactly_once"}`,
 	} {
 		if _, err := manifest.Parse([]byte(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -75,8 +75,21 @@ func TestReadBundle(t *testing.T) {
 }
 
 func TestHostGrants(t *testing.T) {
-	settings := map[string]string{"url": "https://hooks.shop.example/in", "tally": "http://localhost:9000", "printer": "http://Printer.Internal.:631"}
-	entries := []string{"api.example.com", "*.cdn.example.com", "localhost:9100", "{setting:url}", "{setting:tally}", "{setting:printer}"}
+	m, err := manifest.Parse([]byte(`{"id": "a/b", "name": "B", "version": "1", "api": "girvi/v1",
+	  "http_hosts": ["api.example.com", "*.cdn.example.com", "localhost:9100"],
+	  "settings": {"type": "object", "properties": {
+	    "url": {"type": "string", "format": "uri"},
+	    "tally": {"type": "string", "format": "uri"},
+	    "printer": {"type": "string", "format": "uri"},
+	    "note": {"type": "string"}
+	  }}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := map[string]any{
+		"url": "https://hooks.shop.example/in", "tally": "http://localhost:9000", "printer": "http://Printer.Internal.:631",
+		"note": "https://not-a-url-field.example", // only URL fields are addresses the plugin may reach
+	}
 	for target, want := range map[string][2]bool{ // granted, local
 		"https://api.example.com/x":            {true, false},
 		"https://API.Example.com./x":           {true, false},
@@ -97,16 +110,17 @@ func TestHostGrants(t *testing.T) {
 		"https://localhost:9000/tally":     {false, false},
 		"http://localhost:9000/tally":      {true, true},
 		// A name nobody can register publicly is as local as an address.
-		"http://printer.internal:631/jobs": {true, true},
-		"http://localhost:9100/x":          {true, true},
-		"http://localhost:8081/customers":  {false, false}, // not the port the user or the manifest named
-		"http://127.0.0.1:9000/x":          {false, false},
+		"http://printer.internal:631/jobs":  {true, true},
+		"http://localhost:9100/x":           {true, true},
+		"http://localhost:8081/customers":   {false, false}, // not the port the user or the manifest named
+		"http://127.0.0.1:9000/x":           {false, false},
+		"https://not-a-url-field.example/x": {false, false},
 	} {
 		u, err := url.Parse(target)
 		if err != nil {
 			t.Fatal(err)
 		}
-		granted, local := (manifest.Manifest{HTTPHosts: entries}).HostGranted(settings, u)
+		granted, local := m.HostGranted(settings, u)
 		if granted != want[0] || local != want[1] {
 			t.Errorf("%s: granted=%v local=%v, want %v", target, granted, local, want)
 		}

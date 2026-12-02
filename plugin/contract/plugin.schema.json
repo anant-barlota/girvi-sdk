@@ -5,28 +5,62 @@
   "description": "Who a Girvi plugin is and what it may do. Girvi applies further checks; `girvi plugin validate` runs them all.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "name", "version", "api"],
+  "required": [
+    "id",
+    "name",
+    "version",
+    "api"
+  ],
   "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional: this file's URL, so editors check plugin.json as you type."
+    },
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$",
       "description": "publisher/name, lower case. girvi/ is reserved for official plugins."
     },
-    "name": { "type": "string", "minLength": 1, "description": "Shown to the user." },
-    "version": { "type": "string", "minLength": 1, "description": "Shown to the user." },
-    "api": { "const": "girvi/v1" },
-    "description": { "type": "string" },
-    "author": { "type": "string" },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Shown to the user."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Shown to the user."
+    },
+    "api": {
+      "const": "girvi/v1"
+    },
+    "description": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
     "events": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["loan.created", "payment.received", "loan.redeemed"] },
+      "items": {
+        "enum": [
+          "loan.created",
+          "payment.received",
+          "loan.redeemed"
+        ]
+      },
       "description": "Events the plugin is told about."
     },
     "fields": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["customer.name", "customer.phone"] },
+      "items": {
+        "enum": [
+          "customer.name",
+          "customer.phone"
+        ]
+      },
       "description": "Personal details the plugin is given. Without them, those fields are absent from every event."
     },
     "http_hosts": {
@@ -35,34 +69,254 @@
       "items": {
         "type": "string",
         "anyOf": [
-          { "pattern": "^\\{setting:[a-z][a-z0-9_]*\\}$" },
-          { "pattern": "^\\*(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?){2,}$" },
-          { "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$" }
+          {
+            "pattern": "^\\*(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?){2,}$"
+          },
+          {
+            "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$"
+          }
         ]
       },
-      "description": "Where the plugin may send requests: a host, host:port, *.domain (two labels or more), or {setting:KEY} for the URL the user typed into that setting. A host on this computer or the shop's network must name a port."
+      "description": "Fixed hosts the plugin may send requests to: a host, host:port, or *.domain (two labels or more). A host on this computer or the shop's network must name a port. The address a shop types into a URL setting (\"format\": \"uri\") is allowed as well, without being listed here."
     },
     "settings": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["key"],
+      "description": "The settings form Girvi shows, per firm: a JSON Schema (draft 2020-12) for one object of flat fields. Only what a form can show and Girvi checks is allowed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "https://json-schema.org/draft/2020-12/schema"
+        },
+        "$comment": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "type": {
+          "const": "object"
+        },
         "properties": {
-          "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "title": { "type": "string" },
-          "description": { "type": "string" },
-          "type": { "enum": ["string", "boolean"] },
-          "secret": { "type": "boolean" },
-          "required": { "type": "boolean" },
-          "default": { "type": "string" },
-          "advanced": { "type": "boolean" }
+          "type": "object",
+          "description": "The fields, in the order the form shows them.",
+          "propertyNames": {
+            "$comment": "A field's name is lower case letters, digits and _, starting with a letter.",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "$comment": "A field is a string, integer, number or boolean: a form shows flat fields.",
+                "enum": [
+                  "string",
+                  "integer",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "description": "The field's label."
+              },
+              "description": {
+                "type": "string",
+                "description": "Help shown under the field."
+              },
+              "$comment": {
+                "type": "string"
+              },
+              "examples": {
+                "type": "array"
+              },
+              "default": {
+                "description": "Used until the shop sets a value. Must pass the field's own rules."
+              },
+              "enum": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "description": "The allowed values, shown as a list."
+              },
+              "oneOf": {
+                "type": "array",
+                "minItems": 1,
+                "description": "The allowed values with labels: {\"const\": value, \"title\": \"label\"}.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "const"
+                  ],
+                  "properties": {
+                    "const": {},
+                    "title": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "writeOnly": {
+                "type": "boolean",
+                "description": "A secret: stored encrypted and never shown again."
+              },
+              "x-advanced": {
+                "type": "boolean",
+                "description": "Shown under Advanced."
+              },
+              "format": {
+                "$comment": "format can be uri or email.",
+                "enum": [
+                  "uri",
+                  "email"
+                ],
+                "description": "uri: a full address, which the plugin may send requests to. email: an email address."
+              },
+              "minLength": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "maxLength": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pattern": {
+                "type": "string",
+                "description": "A regular expression in Go's syntax (RE2)."
+              },
+              "minimum": {
+                "type": "number"
+              },
+              "maximum": {
+                "type": "number"
+              },
+              "exclusiveMinimum": {
+                "type": "number"
+              },
+              "exclusiveMaximum": {
+                "type": "number"
+              },
+              "multipleOf": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "allOf": [
+              {
+                "$comment": "format is for text.",
+                "if": {
+                  "required": [
+                    "format"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "$comment": "A secret is text the shop types, without a default or a list of values.",
+                "if": {
+                  "required": [
+                    "writeOnly"
+                  ],
+                  "properties": {
+                    "writeOnly": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "type": {
+                      "const": "string"
+                    }
+                  },
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "default"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "enum"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "oneOf"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "$comment": "The plugin may reach a URL setting's address, so it must be one the shop typed, never the author's.",
+                "if": {
+                  "required": [
+                    "format"
+                  ],
+                  "properties": {
+                    "format": {
+                      "const": "uri"
+                    }
+                  }
+                },
+                "then": {
+                  "not": {
+                    "required": [
+                      "default"
+                    ]
+                  }
+                }
+              },
+              {
+                "$comment": "enum or oneOf, not both.",
+                "not": {
+                  "required": [
+                    "enum",
+                    "oneOf"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "required": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "description": "Fields the shop must fill in before the plugin can be turned on."
+        },
+        "additionalProperties": {
+          "const": false
         }
-      },
-      "description": "The settings form Girvi shows, per firm."
+      }
     },
     "delivery": {
-      "enum": ["at_least_once", "at_most_once"],
+      "enum": [
+        "at_least_once",
+        "at_most_once"
+      ],
       "description": "What happens to a call that ends with no answer. Default at_least_once."
     }
   }
