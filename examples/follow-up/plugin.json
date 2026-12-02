@@ -23,7 +23,6 @@
       "url": {
         "type": "string",
         "format": "uri",
-        "pattern": "^https?://",
         "title": "Your service URL",
         "description": "Each event, and each reminder, is posted here as JSON."
       },

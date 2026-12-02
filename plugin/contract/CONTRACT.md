@@ -39,7 +39,7 @@ code's secrets.
   "settings": {
     "type": "object",
     "properties": {
-      "url": {"type": "string", "format": "uri", "pattern": "^https?://", "title": "Webhook URL"},
+      "url": {"type": "string", "format": "uri", "title": "Webhook URL"},
       "token": {"type": "string", "writeOnly": true, "title": "Token"},
       "retries": {"type": "integer", "minimum": 0, "maximum": 10, "default": 3, "title": "Retries", "x-advanced": true}
     },
@@ -84,9 +84,11 @@ Each entry is one of:
 
 A URL setting (`"format": "uri"`) allows the exact scheme, host and port of
 the address the shop typed into it: an `https` address is never sent plain
-`http`. It cannot have a default, so the address is always the shop's, never
-the author's. A setting that holds a URL only to show it should be a plain
-string, without `format`.
+`http`. It must start with `https://` or `http://`. It cannot have a
+`default`, `enum`, `oneOf` or `pattern`, so the address is always one the shop
+chose, never the author's. Every URL setting is a network grant, shown as one
+when the shop approves the plugin. A setting that holds a URL only to show it
+(a logo, a help page) should be a plain string, without `format`.
 
 Girvi checks the address a request actually connects to. A name that resolves
 to this computer or a private network is refused, so a plugin cannot reach
@@ -103,7 +105,8 @@ followed.
 A [JSON Schema](https://json-schema.org) (draft 2020-12) for one object: the
 firm's values. Girvi draws the settings form from it, and checks each value
 against it when the shop saves, so a plugin is only ever given values that
-pass. A plugin cannot be turned on while a `required` field is empty.
+pass. A plugin cannot be turned on while a `required` field is empty: no
+value, no default, or empty text.
 
 A form shows flat fields, so only what a field can show is allowed:
 
@@ -114,10 +117,10 @@ A form shows flat fields, so only what a field can show is allowed:
 | `required` | Fields the shop must fill in. |
 | `title`, `description` | The field's label, and help under it. |
 | `default` | Used until the shop sets a value. It must pass the field's own rules. |
-| `enum` | The allowed values, shown as a list. |
+| `enum` | The allowed values, shown as a list. Each must be of the field's type. |
 | `oneOf` | The allowed values with labels: `[{"const": "daily", "title": "Every day"}, ...]`. |
 | `minLength`, `maxLength`, `pattern` | Limits on text. `pattern` is a regular expression in Go's syntax (RE2). |
-| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | Limits on numbers. |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | Limits on numbers. An `integer` is also always within ±2^53−1, which JSON carries exactly. |
 | `format` | `uri`: a full address, which the plugin may send requests to (see http_hosts). `email`: an email address. |
 | `writeOnly` | `true`: a secret. Stored encrypted, never shown again after it is saved, and hidden from the plugin's notes and logs. A text field without a default or options. |
 | `x-advanced` | `true`: shown under Advanced. The one keyword that is Girvi's own. |
@@ -131,7 +134,12 @@ with defaults applied, as typed JSON values: text, numbers, `true`/`false`.
 `girvi plugin build` writes `settings_gen.go`, a Go `Settings` struct with
 `ReadSettings(in)`, from this schema, so the plugin's code always matches it.
 A field that is neither required nor has a default is a pointer, `nil` when
-the shop left it empty.
+the shop left it empty. `DefaultSettings()` is the struct with every default
+filled in, as Girvi sends it before the shop changes anything: start tests
+from it. Two keys that would be the same Go name (`x1` and `x_1`) are refused.
+
+When an update removes a field, the value the shop saved for it is kept out
+of what the plugin is given, and does not stop the plugin being turned on.
 
 ## The code
 

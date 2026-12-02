@@ -137,6 +137,10 @@ func TestWebhookPlugin(t *testing.T) {
 		!strings.Contains(err.Error(), "would not save") {
 		t.Fatalf("a URL the settings refuse: %v", err)
 	}
+	if _, err := tool.Test(ctx, tool.TestRequest{Dir: dir, Settings: map[string]any{"url": "https://hooks.example.com", "ulr": "x"}}); err == nil ||
+		!strings.Contains(err.Error(), "ulr: plugin.json has no such setting") {
+		t.Fatalf("a misspelt key: %v", err)
+	}
 
 	// Editing plugin.json's settings leaves settings_gen.go behind until the
 	// next build, and validate says so.

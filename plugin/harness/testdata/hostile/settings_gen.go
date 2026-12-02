@@ -10,6 +10,12 @@ type Settings struct {
 	Mode *string `json:"mode,omitempty"`
 }
 
+// DefaultSettings are the settings before the shop fills anything in: each
+// field's default and nothing else, as Girvi would give them. Tests start here.
+func DefaultSettings() Settings {
+	return Settings{}
+}
+
 // ReadSettings reads this firm's settings from the input.
 func ReadSettings(in plugin.Input) (Settings, error) {
 	var s Settings

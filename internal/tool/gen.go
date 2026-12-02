@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -34,6 +35,16 @@ type Settings struct {
 {{- end}}
 }
 
+// DefaultSettings are the settings before the shop fills anything in: each
+// field's default and nothing else, as Girvi would give them. Tests start here.
+func DefaultSettings() Settings {
+	return Settings{
+{{- range .}}{{if .Default}}
+		{{.Name}}: {{.Default}},
+{{- end}}{{end}}
+	}
+}
+
 // ReadSettings reads this firm's settings from the input.
 func ReadSettings(in plugin.Input) (Settings, error) {
 	var s Settings
@@ -46,6 +57,7 @@ type genField struct {
 	Key, Name, Type string
 	Pointer         bool
 	Doc             []string
+	Default         string // a Go literal, or "" for none
 }
 
 // GenerateSettings returns the Go source of a plugin's Settings struct, or
@@ -56,8 +68,16 @@ func GenerateSettings(m manifest.Manifest) ([]byte, error) {
 		return nil, nil
 	}
 	var out []genField
+	names := map[string]string{}
 	for _, f := range fields {
 		g := genField{Key: f.Key, Name: goName(f.Key), Type: goTypes[f.Type]}
+		if other, taken := names[g.Name]; taken {
+			return nil, fmt.Errorf("settings %q and %q would both be %s in Go: rename one", other, f.Key, g.Name)
+		}
+		names[g.Name] = f.Key
+		if f.Default != nil {
+			g.Default = goLiteral(f.Type, f.Default)
+		}
 		// A value is always there if the field is required (Girvi will not
 		// turn the plugin on without it) or has a default. Otherwise "not
 		// set" and "empty" differ, so the field is a pointer.
@@ -89,6 +109,19 @@ func GenerateSettings(m manifest.Manifest) ([]byte, error) {
 		return nil, err
 	}
 	return format.Source(buf.Bytes())
+}
+
+// goLiteral writes a default as Go source for a field of type t.
+func goLiteral(t string, v any) string {
+	switch t {
+	case "string":
+		return strconv.Quote(v.(string))
+	case "integer":
+		return strconv.FormatInt(int64(v.(float64)), 10)
+	case "number":
+		return strconv.FormatFloat(v.(float64), 'g', -1, 64)
+	}
+	return strconv.FormatBool(v.(bool))
 }
 
 var goTypes = map[string]string{"string": "string", "integer": "int64", "number": "float64", "boolean": "bool"}

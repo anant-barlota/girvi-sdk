@@ -136,6 +136,11 @@ func ParseSettings(raw []byte) (Settings, error) {
 		for _, o := range s.OneOf {
 			f.Options = append(f.Options, Option{Value: *o.Const, Title: o.Title})
 		}
+		for _, o := range f.Options {
+			if p := f.typeProblem(o.Value); p != "" {
+				return bad(fmt.Errorf("%s: the option %v is not allowed: %s", key, o.Value, p))
+			}
+		}
 		var err error
 		if f.resolved, err = s.Resolve(nil); err != nil {
 			return bad(fmt.Errorf("%s: %w", key, err))
@@ -188,18 +193,19 @@ func (s Settings) Defaults(values map[string]any) map[string]any {
 const Required = "Required"
 
 // Check validates one firm's values and returns what is wrong with each
-// field, by key, in words for the settings form; nil if nothing is. A value
-// the schema does not declare is reported under its key.
+// field, by key, in words for the settings form; nil if nothing is. It checks
+// what the plugin would be given: a missing value takes its field's default,
+// and a value the schema does not declare (left by an older version) is
+// ignored, as Defaults drops it. Empty text counts as missing for a required
+// field, since the plugin's Settings struct relies on it being filled in.
 func (s Settings) Check(values map[string]any) map[string]string {
 	problems := map[string]string{}
-	for key := range values {
-		if _, ok := s.Field(key); !ok {
-			problems[key] = "Not a setting of this plugin"
-		}
-	}
 	for _, f := range s.fields {
 		v, ok := values[f.Key]
-		if !ok {
+		if !ok && f.Default != nil {
+			v, ok = f.Default, true
+		}
+		if !ok || (f.Required && v == "") {
 			if f.Required {
 				problems[f.Key] = Required
 			}
@@ -219,6 +225,9 @@ func (s Settings) Check(values map[string]any) map[string]string {
 // does not check "format", so Girvi checks the two formats it allows. The
 // field's own limits give the words.
 func (f Field) problem(v any) string {
+	if p := f.typeProblem(v); p != "" {
+		return p
+	}
 	if _, text := v.(string); text {
 		if p := formatProblem(f, v); p != "" {
 			return p
@@ -226,6 +235,39 @@ func (f Field) problem(v any) string {
 	}
 	if err := f.resolved.Validate(v); err != nil {
 		return f.explain(v)
+	}
+	return ""
+}
+
+// maxSafeInteger is the largest integer a JSON number carries exactly, and
+// well inside the int64 a plugin's Settings struct reads an integer into.
+const maxSafeInteger = 1<<53 - 1
+
+// typeProblem checks that v is of the field's type, and an integer one a
+// plugin can read.
+func (f Field) typeProblem(v any) string {
+	switch f.Type {
+	case "boolean":
+		if _, ok := v.(bool); !ok {
+			return "Must be on or off"
+		}
+	case "string":
+		if _, ok := v.(string); !ok {
+			return "Must be text"
+		}
+	case "integer", "number":
+		n, ok := v.(float64)
+		if !ok {
+			return "Must be a number"
+		}
+		if f.Type == "integer" {
+			if n != math.Trunc(n) {
+				return "Must be a whole number"
+			}
+			if math.Abs(n) > maxSafeInteger {
+				return "Must be between -" + num(maxSafeInteger) + " and " + num(maxSafeInteger)
+			}
+		}
 	}
 	return ""
 }
@@ -238,6 +280,9 @@ func formatProblem(f Field, v any) string {
 		if err != nil || u.Scheme == "" || u.Host == "" {
 			return "Must be a full address, like https://example.com/hook"
 		}
+		if u.Scheme != "https" && u.Scheme != "http" {
+			return "Must start with https:// or http://"
+		}
 	case "email":
 		a, err := mail.ParseAddress(text)
 		if err != nil || a.Address != text {
@@ -248,23 +293,22 @@ func formatProblem(f Field, v any) string {
 }
 
 // explain says why the validator refused v, from the limits of a flat field.
+// v is already of the field's type (see typeProblem).
 func (f Field) explain(v any) string {
 	s := f.s
 	if len(f.Options) > 0 {
 		return "Pick one of the options"
 	}
 	switch f.Type {
-	case "boolean":
-		return "Must be on or off"
 	case "string":
-		text, ok := v.(string)
-		if !ok {
-			return "Must be text"
-		}
+		text := v.(string)
 		n := utf8.RuneCountInString(text)
 		if s.MinLength != nil && n < *s.MinLength {
 			if *s.MinLength == 1 {
-				return Required
+				if f.Required {
+					return Required
+				}
+				return "Must not be empty"
 			}
 			return fmt.Sprintf("Must be at least %d characters", *s.MinLength)
 		}
@@ -280,13 +324,7 @@ func (f Field) explain(v any) string {
 			}
 		}
 	case "integer", "number":
-		n, ok := v.(float64)
-		if !ok {
-			return "Must be a number"
-		}
-		if f.Type == "integer" && n != math.Trunc(n) {
-			return "Must be a whole number"
-		}
+		n := v.(float64)
 		switch {
 		case s.Minimum != nil && n < *s.Minimum:
 			return "Must be at least " + num(*s.Minimum)

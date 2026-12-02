@@ -268,7 +268,7 @@
                 }
               },
               {
-                "$comment": "The plugin may reach a URL setting's address, so it must be one the shop typed, never the author's.",
+                "$comment": "The plugin may reach a URL setting's address, so it must be one the shop typed, never the author's: no default, enum, oneOf or pattern.",
                 "if": {
                   "required": [
                     "format"
@@ -281,8 +281,11 @@
                 },
                 "then": {
                   "not": {
-                    "required": [
-                      "default"
+                    "anyOf": [
+                      { "required": ["default"] },
+                      { "required": ["enum"] },
+                      { "required": ["oneOf"] },
+                      { "required": ["pattern"] }
                     ]
                   }
                 }
