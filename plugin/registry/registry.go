@@ -40,15 +40,18 @@ type Entry struct {
 	Versions    []Version `json:"versions"`
 }
 
-// Version is one release. API, Events, Fields and HTTPHosts are copied from
-// the bundle's plugin.json.
+// Version is one release. API, Events, Fields, HTTPHosts and URLSettings are
+// copied from the bundle's plugin.json, so a catalog shows everything a
+// plugin may reach before it is downloaded: its fixed hosts, and the keys of
+// its URL settings, addresses the shop will type.
 type Version struct {
-	Version   string   `json:"version"`
-	API       string   `json:"api"`
-	Events    []string `json:"events,omitempty"`
-	Fields    []string `json:"fields,omitempty"`
-	HTTPHosts []string `json:"http_hosts,omitempty"`
-	Bundle    Bundle   `json:"bundle"`
+	Version     string   `json:"version"`
+	API         string   `json:"api"`
+	Events      []string `json:"events,omitempty"`
+	Fields      []string `json:"fields,omitempty"`
+	HTTPHosts   []string `json:"http_hosts,omitempty"`
+	URLSettings []string `json:"url_settings,omitempty"`
+	Bundle      Bundle   `json:"bundle"`
 }
 
 type Bundle struct {
