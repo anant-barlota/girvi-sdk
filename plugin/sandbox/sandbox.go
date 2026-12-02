@@ -244,8 +244,12 @@ func (e *Engine) run(ctx context.Context, m *Module, c *call) (err *NoAnswer) {
 		// A sleeping plugin wakes when the call's deadline passes or the app
 		// closes; a plain sleep could not be interrupted.
 		WithNanosleep(func(ns int64) {
+			// A stopped timer is freed at once; time.After would stay until it
+			// fired, even after the call's deadline ended the sleep.
+			t := time.NewTimer(time.Duration(ns))
+			defer t.Stop()
 			select {
-			case <-time.After(time.Duration(ns)):
+			case <-t.C:
 			case <-ctx.Done():
 			}
 		}).
