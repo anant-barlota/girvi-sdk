@@ -90,6 +90,9 @@ func ParseSettings(raw []byte) (Settings, error) {
 		return Settings{}, nil
 	}
 	bad := func(err error) (Settings, error) { return Settings{}, fmt.Errorf("settings: %w", err) }
+	if raw[0] != '{' {
+		return bad(errors.New("must be an object: a JSON Schema with properties"))
+	}
 	var shape struct {
 		Properties json.RawMessage `json:"properties"`
 	}
