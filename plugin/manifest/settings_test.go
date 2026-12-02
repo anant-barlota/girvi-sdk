@@ -175,7 +175,7 @@ func TestSettingsSchemaLimits(t *testing.T) {
 
 func TestSettingsNotAnObject(t *testing.T) {
 	for raw, want := range map[string]string{
-		`[{"key": "url", "label": "URL"}]`: "girvi-sdk v0.0.6 and earlier",
+		`[{"key": "url", "label": "URL"}]`: "must be an object",
 		`"url"`:                            "must be an object",
 	} {
 		_, err := manifest.Parse([]byte(`{"api": "girvi/v1", "id": "bk-moolchand/x", "name": "X", "version": "1.0.0", "settings": ` + raw + `}`))
