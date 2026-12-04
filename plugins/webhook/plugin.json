@@ -1,9 +1,9 @@
 {
   "id": "girvi/webhook",
   "name": "Webhook",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "api": "girvi/v1",
-  "description": "Posts loan events to a URL you choose, signed, so a spreadsheet, Zapier, Make or your own service can act on them.",
+  "description": "Posts loan events to a URL you choose, signed, so another app or your own service can act on them.",
   "author": "Girvi",
   "events": [
     "loan.created",

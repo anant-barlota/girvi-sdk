@@ -6,7 +6,7 @@ The official [Girvi](https://girvi.app/) plugin that posts loan events to a URL 
 - `payment.received`: a payment was recorded (Form H), including the one that closes the loan
 - `loan.redeemed`: a loan was paid off
 
-It is a building block. Google Sheets, Zapier, Make, Slack alerts and accounting bridges can all start from a
+It is a building block. A spreadsheet, a chat alert or a bridge to your accounts can all start from a
 webhook. Nothing is posted until the plugin is turned on for a firm.
 
 A sandboxed WebAssembly plugin that can reach only the URL each firm enters. It is also the SDK's complete
