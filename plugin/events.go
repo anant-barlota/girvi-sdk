@@ -7,9 +7,11 @@ package plugin
 // display string Girvi formats the way its printed documents do, so a plugin
 // never formats or computes money. Dates are ISO 8601.
 const (
-	EventLoanCreated     = "loan.created"
-	EventPaymentReceived = "payment.received"
-	EventLoanRedeemed    = "loan.redeemed"
+	EventLoanCreated       = "loan.created"
+	EventPaymentReceived   = "payment.received"
+	EventLoanRedeemed      = "loan.redeemed"
+	EventLoanAuctioned     = "loan.auctioned"
+	EventAuctionNoticeSent = "auction.notice_sent"
 )
 
 type Money struct {
@@ -93,4 +95,21 @@ type LoanRedeemed struct {
 	Loan           LoanRef  `json:"loan"`
 	RedeemedOn     Date     `json:"redeemed_on"`
 	ReturnedWeight Weight   `json:"returned_weight"`
+}
+
+// LoanAuctioned is sent when a loan is settled/sold in an auction round.
+type LoanAuctioned struct {
+	Customer       Customer `json:"customer"`
+	Loan           LoanRef  `json:"loan"`
+	AuctionRoundID string   `json:"auction_round_id"`
+	AuctionedOn    Date     `json:"auctioned_on"`
+	SaleAmount     Money    `json:"sale_amount"`
+}
+
+// AuctionNoticeSent is sent when an auction notice is marked dispatched for a loan.
+type AuctionNoticeSent struct {
+	Customer       Customer `json:"customer"`
+	Loan           LoanRef  `json:"loan"`
+	AuctionRoundID string   `json:"auction_round_id"`
+	SentOn         Date     `json:"sent_on"`
 }

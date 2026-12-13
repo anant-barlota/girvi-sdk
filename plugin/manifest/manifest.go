@@ -21,12 +21,14 @@ const APIVersion = "girvi/v1"
 
 // Events a plugin can subscribe to.
 const (
-	EventLoanCreated     = "loan.created"
-	EventPaymentReceived = "payment.received"
-	EventLoanRedeemed    = "loan.redeemed"
+	EventLoanCreated       = "loan.created"
+	EventPaymentReceived   = "payment.received"
+	EventLoanRedeemed      = "loan.redeemed"
+	EventLoanAuctioned     = "loan.auctioned"
+	EventAuctionNoticeSent = "auction.notice_sent"
 )
 
-var knownEvents = []string{EventLoanCreated, EventPaymentReceived, EventLoanRedeemed}
+var knownEvents = []string{EventLoanCreated, EventPaymentReceived, EventLoanRedeemed, EventLoanAuctioned, EventAuctionNoticeSent}
 
 // Personal details a plugin receives only if its manifest asks for them.
 const (

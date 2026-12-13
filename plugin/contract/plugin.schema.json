@@ -47,7 +47,9 @@
         "enum": [
           "loan.created",
           "payment.received",
-          "loan.redeemed"
+          "loan.redeemed",
+          "loan.auctioned",
+          "auction.notice_sent"
         ]
       },
       "description": "Events the plugin is told about."

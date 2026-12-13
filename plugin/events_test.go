@@ -14,9 +14,11 @@ import (
 // types and the contract cannot drift apart unnoticed.
 func TestSamplesMatchTypes(t *testing.T) {
 	types := map[string]any{
-		plugin.EventLoanCreated:     &plugin.LoanCreated{},
-		plugin.EventPaymentReceived: &plugin.PaymentReceived{},
-		plugin.EventLoanRedeemed:    &plugin.LoanRedeemed{},
+		plugin.EventLoanCreated:       &plugin.LoanCreated{},
+		plugin.EventPaymentReceived:   &plugin.PaymentReceived{},
+		plugin.EventLoanRedeemed:      &plugin.LoanRedeemed{},
+		plugin.EventLoanAuctioned:     &plugin.LoanAuctioned{},
+		plugin.EventAuctionNoticeSent: &plugin.AuctionNoticeSent{},
 	}
 	if got := contract.Events(); len(got) != len(types) {
 		t.Fatalf("samples %v, types for %d", got, len(types))

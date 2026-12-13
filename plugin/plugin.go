@@ -140,7 +140,7 @@ type Handler func(Host, Input) Outcome
 // Envelope is the part of every event that is not its data.
 type Envelope struct {
 	ID         string `json:"id"`   // the delivery id
-	Type       string `json:"type"` // loan.created | payment.received | loan.redeemed
+	Type       string `json:"type"` // loan.created | payment.received | loan.redeemed | loan.auctioned | auction.notice_sent
 	Version    int    `json:"version"`
 	OccurredAt string `json:"occurred_at"` // RFC 3339, UTC
 }
@@ -186,4 +186,14 @@ func (in Input) PaymentReceived() (PaymentReceived, error) {
 // LoanRedeemed reads a loan.redeemed event.
 func (in Input) LoanRedeemed() (LoanRedeemed, error) {
 	return decode[LoanRedeemed](in, EventLoanRedeemed)
+}
+
+// LoanAuctioned reads a loan.auctioned event.
+func (in Input) LoanAuctioned() (LoanAuctioned, error) {
+	return decode[LoanAuctioned](in, EventLoanAuctioned)
+}
+
+// AuctionNoticeSent reads an auction.notice_sent event.
+func (in Input) AuctionNoticeSent() (AuctionNoticeSent, error) {
+	return decode[AuctionNoticeSent](in, EventAuctionNoticeSent)
 }
