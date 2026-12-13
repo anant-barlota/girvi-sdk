@@ -1,14 +1,16 @@
 {
   "id": "girvi/webhook",
   "name": "Webhook",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "api": "girvi/v1",
   "description": "Posts loan events to a URL you choose, signed, so another app or your own service can act on them.",
   "author": "Girvi",
   "events": [
     "loan.created",
     "payment.received",
-    "loan.redeemed"
+    "loan.redeemed",
+    "loan.auctioned",
+    "auction.notice_sent"
   ],
   "fields": [
     "customer.name",

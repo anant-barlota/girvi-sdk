@@ -116,3 +116,16 @@ func TestCustomerDetailsCanBeLeftOut(t *testing.T) {
 		t.Errorf("customer details were sent: %s", body)
 	}
 }
+
+func TestAuctionEventsArePosted(t *testing.T) {
+	for _, event := range []string{plugin.EventLoanAuctioned, plugin.EventAuctionNoticeSent} {
+		h := plugintest.New()
+		out := handle(h, plugintest.Event(t, event, to("https://hooks.example.com")))
+		if out.Kind != "ok" || len(h.Requests) != 1 {
+			t.Fatalf("%s: outcome=%+v requests=%d", event, out, len(h.Requests))
+		}
+		if got := h.Requests[0].Headers["X-Girvi-Event"]; got != event {
+			t.Errorf("%s: X-Girvi-Event = %q, want %q", event, got, event)
+		}
+	}
+}

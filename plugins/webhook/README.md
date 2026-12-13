@@ -5,6 +5,8 @@ The official [Girvi](https://girvi.app/) plugin that posts loan events to a URL 
 - `loan.created`: a loan was recorded (Form F)
 - `payment.received`: a payment was recorded (Form H), including the one that closes the loan
 - `loan.redeemed`: a loan was paid off
+- `loan.auctioned`: a loan was settled in an auction round
+- `auction.notice_sent`: an auction notice was marked dispatched
 
 It is a building block. A spreadsheet, a chat alert or a bridge to your accounts can all start from a
 webhook. Nothing is posted until the plugin is turned on for a firm.
@@ -34,7 +36,7 @@ plus the firm, and these headers:
 
 | Header | Value |
 |---|---|
-| `X-Girvi-Event` | `loan.created`, `payment.received` or `loan.redeemed` |
+| `X-Girvi-Event` | `loan.created`, `payment.received`, `loan.redeemed`, `loan.auctioned` or `auction.notice_sent` |
 | `X-Girvi-Delivery` | The delivery id: the same on every retry, so a receiver can drop duplicates |
 | `X-Girvi-Timestamp` | Unix seconds when it was sent |
 | `X-Girvi-Signature` | `v1=` and a hex HMAC-SHA256 of `timestamp.body`, keyed with the signing secret, when one is set |
