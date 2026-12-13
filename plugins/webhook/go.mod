@@ -2,7 +2,7 @@ module girvi/webhook
 
 go 1.27.4
 
-require github.com/anant-barlota/girvi-sdk v0.0.8
+require github.com/anant-barlota/girvi-sdk v0.0.10-0.20261213061408-4be35a85ffa7
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
