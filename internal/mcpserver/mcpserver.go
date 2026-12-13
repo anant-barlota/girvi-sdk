@@ -87,7 +87,7 @@ type dirInput struct {
 
 type contractInput struct {
 	Schema bool   `json:"schema,omitempty" jsonschema:"return the JSON schema of plugin.json instead"`
-	Event  string `json:"event,omitempty" jsonschema:"return a sample event of this type instead: loan.created, payment.received or loan.redeemed"`
+	Event  string `json:"event,omitempty" jsonschema:"return a sample event of this type instead: loan.created, payment.received, loan.redeemed, loan.auctioned or auction.notice_sent"`
 }
 
 type contractOutput struct {

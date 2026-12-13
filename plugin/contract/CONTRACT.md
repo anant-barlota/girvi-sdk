@@ -56,7 +56,7 @@ code's secrets.
 | `$schema` | no | This file's schema, [`plugin.schema.json`](plugin.schema.json), so editors check `plugin.json` as you type. Girvi ignores it. |
 | `api` | yes | Must be `"girvi/v1"`. |
 | `description`, `author` | no | Shown to the user. |
-| `events` | no | Events the plugin is told about: `loan.created`, `payment.received`, `loan.redeemed`. |
+| `events` | no | Events the plugin is told about: `loan.created`, `payment.received`, `loan.redeemed`, `loan.auctioned`, `auction.notice_sent`. |
 | `fields` | no | Personal details the plugin is given: `customer.name`, `customer.phone`. Without them those fields are absent from every event. |
 | `http_hosts` | no | Fixed hosts the plugin may send requests to. See below. |
 | `settings` | no | The settings form Girvi shows, per firm: a JSON Schema. See below. |
@@ -300,7 +300,7 @@ Every event has the same envelope:
 | Field | Meaning |
 |---|---|
 | `id` | The delivery id. |
-| `type` | `loan.created`, `payment.received` or `loan.redeemed`. |
+| `type` | `loan.created`, `payment.received`, `loan.redeemed`, `loan.auctioned` or `auction.notice_sent`. |
 | `version` | `1`. Adding a field does not change it; removing or renaming one would. |
 | `occurred_at` | When it happened, RFC 3339 UTC. |
 | `data` | Depends on the type. |
@@ -323,6 +323,8 @@ Values:
 | `loan.created` | A Form F is saved. | `customer`, `loan` (id, number, pledged_on, principal, value, interest_rate, total_net_weight, total_gross_weight, total_pieces, status) |
 | `payment.received` | Every Form H, including the one that closes the loan. | `customer`, `loan` (id, number), `payment` (id, number), `amount`, `principal`, `interest`, `date`, `outstanding_principal`, `loan_closed` |
 | `loan.redeemed` | After the closing `payment.received`. | `customer`, `loan` (id, number), `redeemed_on`, `returned_weight` |
+| `loan.auctioned` | When a loan is settled in an auction round. | `customer`, `loan` (id, number), `auction_round_id`, `auctioned_on`, `sale_amount` |
+| `auction.notice_sent` | When an auction notice is marked dispatched. | `customer`, `loan` (id, number), `auction_round_id`, `sent_on` |
 
 A plugin subscribed to both `payment.received` and `loan.redeemed` gets two
 events for a closing payment and should act on one.

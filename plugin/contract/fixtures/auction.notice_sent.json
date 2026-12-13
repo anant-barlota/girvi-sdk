@@ -1,0 +1,23 @@
+{
+  "data": {
+    "auction_round_id": "01a1f000-0000-7000-8000-000000000001",
+    "customer": {
+      "id": "01a1e951-a432-74bf-bc41-752ba628f2e3",
+      "name": "Asha Patel",
+      "phone": "98765 43210",
+      "phone_e164": "+919876543210"
+    },
+    "loan": {
+      "id": "01a1e953-e8d7-7274-b307-0b910c464a5b",
+      "number": "F-1024"
+    },
+    "sent_on": {
+      "display": "01 Mar 2027",
+      "iso": "2027-03-01"
+    }
+  },
+  "id": "01a1f0b2-7d10-7c21-8e32-4f43a54b6c7e",
+  "occurred_at": "2027-03-01T09:00:00Z",
+  "type": "auction.notice_sent",
+  "version": 1
+}

@@ -350,9 +350,10 @@ func Build(ctx context.Context, dir string) (*Built, error) {
 // TestRequest describes one call to make against a built plugin.
 type TestRequest struct {
 	Dir string `json:"dir" jsonschema:"the plugin folder; it must be built"`
-	// Event is the sample event to deliver: loan.created, payment.received or
-	// loan.redeemed. Defaults to the first event in plugin.json.
-	Event string `json:"event,omitempty" jsonschema:"loan.created, payment.received or loan.redeemed; defaults to the first in plugin.json"`
+	// Event is the sample event to deliver: loan.created, payment.received,
+	// loan.redeemed, loan.auctioned or auction.notice_sent. Defaults to the
+	// first event in plugin.json.
+	Event string `json:"event,omitempty" jsonschema:"loan.created, payment.received, loan.redeemed, loan.auctioned or auction.notice_sent; defaults to the first in plugin.json"`
 	// Kind is event (default), test (as Send test sends it) or wake (calls
 	// on_wake with Wake as its payload).
 	Kind     string         `json:"kind,omitempty" jsonschema:"event (default), test, or wake"`
